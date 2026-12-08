@@ -2,9 +2,12 @@ package coins
 
 import (
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"studsphere/backend/internal/studyresources"
 )
 
 // The /access route is the catalogue for every signed-in student, so it has to
@@ -26,6 +29,8 @@ func TestCatalogueFiltersFromQueryReadsTheListQuery(t *testing.T) {
 				Search: "physics",
 				Course: "BCA",
 				Year:   "2081",
+				// `year` is also a multi-value facet, so the same URL narrows both.
+				Facets: studyresources.FacetFilters{Years: []string{"2081"}},
 			},
 		},
 		{
@@ -40,7 +45,7 @@ func TestCatalogueFiltersFromQueryReadsTheListQuery(t *testing.T) {
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest("GET", tc.url, nil)
 
-			if got := catalogueFiltersFromQuery(c); got != tc.want {
+			if got := catalogueFiltersFromQuery(c); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("filters = %+v, want %+v", got, tc.want)
 			}
 		})

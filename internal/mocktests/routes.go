@@ -21,6 +21,7 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 	{
 		// Public browsing.
 		v1.GET("/mock-tests", h.ListTests)
+		v1.GET("/mock-tests/facets", h.ListFacets)
 
 		// The paper itself: public, but behind OptionalAuth rather than Auth.
 		//

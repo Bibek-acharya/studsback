@@ -93,6 +93,21 @@ func gateClassFor(resource *StudyResource) string {
 	return GateClassStudyResource
 }
 
+// ListFacets handles GET /api/v1/study-resources/facets?type=: the option lists
+// and counts behind the filter panel, scoped to one collection.
+//
+// A route of its own rather than a block on the list, because the signed-in
+// catalogue (/access) is a different handler and the panel must offer the same
+// options to both. Published rows only, so a draft never surfaces as an option.
+func (h *Handler) ListFacets(c *gin.Context) {
+	options, err := h.service.FacetOptions(c.Query("type"))
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch filter options")
+		return
+	}
+	response.Success(c, http.StatusOK, "Filter options fetched successfully", gin.H{"facets": options})
+}
+
 func (h *Handler) ListResources(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
@@ -101,7 +116,9 @@ func (h *Handler) ListResources(c *gin.Context) {
 		Search: c.Query("q"),
 		Type:   c.Query("type"),
 		Course: c.Query("course"),
-		Year:   c.Query("year"),
+		// Year is a facet too (several exam years at once), so it is read with
+		// the other multi-value filters.
+		Facets: FacetFiltersFromQuery(c),
 		// The public list never exposes drafts.
 		PublishedOnly: true,
 	}
@@ -170,6 +187,12 @@ func (h *Handler) SubmitResource(c *gin.Context) {
 
 	resourceType, err := NormalizeType(req.ResourceType)
 	if err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Reject bad facets before any bytes reach object storage.
+	if err := applyFacets(&StudyResource{}, req.Facets); err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -341,6 +364,7 @@ func (h *Handler) AdminListResources(c *gin.Context) {
 		Type:   c.Query("type"),
 		Course: c.Query("course"),
 		Year:   c.Query("year"),
+		Facets: FacetFiltersFromQuery(c),
 	}
 
 	resources, total, err := h.service.GetResources(filters, page, limit)
@@ -614,6 +638,12 @@ func (h *Handler) CreateResource(c *gin.Context) {
 		return
 	}
 
+	// Reject bad facets before any bytes reach object storage.
+	if err := applyFacets(&StudyResource{}, req.Facets); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	// Resolve the uploader before touching object storage, so an unresolvable
 	// id costs a 401 instead of a full upload plus ffmpeg transcode and a
 	// leftover orphan. This route sits behind Auth (routes.go), so the id is
@@ -681,6 +711,8 @@ func newResourceFromRequest(req CreateResourceRequest, fileHeader *multipart.Fil
 		UploadedBy:   uploadedBy,
 		IsPublished:  req.IsPublished == nil || *req.IsPublished,
 	}
+	// Validated by the handler before the upload, so this cannot fail here.
+	_ = applyFacets(resource, req.Facets)
 	// An admin-supplied duration is a convenience hint for the player UI only.
 	// It is never trusted for playback: normalization is what guarantees the
 	// codecs, so a wrong or missing value cannot break the video.
@@ -795,6 +827,10 @@ func (h *Handler) UpdateResource(c *gin.Context) {
 	}
 	resource, err := h.service.UpdateResource(uint(id), req)
 	if err != nil {
+		if isFacetError(err) {
+			response.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
 		response.Error(c, http.StatusNotFound, err.Error())
 		return
 	}

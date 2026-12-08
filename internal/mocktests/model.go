@@ -17,6 +17,14 @@ type MockTest struct {
 	Year        string `gorm:"default:'';index:idx_mock_tests_year" json:"year"`
 	// DurationMinutes is the advertised test length. Zero means unspecified.
 	DurationMinutes int `gorm:"not null;default:0" json:"duration_minutes"`
+	// Catalogue facets, optional like the study-resource ones: empty means not
+	// tagged. Level, Faculty and Difficulty are closed sets (shared catalogue).
+	Level      string `gorm:"type:varchar(40);not null;default:'';index:idx_mock_tests_level" json:"level"`
+	Faculty    string `gorm:"type:varchar(60);not null;default:'';index:idx_mock_tests_faculty" json:"faculty"`
+	Subject    string `gorm:"type:varchar(120);not null;default:'';index:idx_mock_tests_subject" json:"subject"`
+	Board      string `gorm:"type:varchar(120);not null;default:'';index:idx_mock_tests_board" json:"board"`
+	TestType   string `gorm:"type:varchar(40);not null;default:''" json:"test_type"`
+	Difficulty string `gorm:"type:varchar(20);not null;default:''" json:"difficulty"`
 	// IsPublished defaults to TRUE so the public endpoints work for freshly
 	// created tests; drafts are opt-in.
 	IsPublished bool           `gorm:"not null;default:true;index:idx_mock_tests_published" json:"is_published"`
@@ -35,7 +43,10 @@ type MockQuestion struct {
 	MockTestID   uint   `gorm:"not null;index:idx_mock_questions_test_id" json:"mock_test_id"`
 	QuestionText string `gorm:"type:text;not null" json:"question_text"`
 	Explanation  string `gorm:"type:text;default:''" json:"explanation"`
-	Order        int    `gorm:"not null;default:0" json:"order"`
+	// Topic is an optional short label ("Kinematics") shown on the question and
+	// used to group a result by weak area. Empty means untagged.
+	Topic string `gorm:"type:varchar(80);not null;default:''" json:"topic"`
+	Order int    `gorm:"not null;default:0" json:"order"`
 	// CorrectOptionID is the answer key: a structural reference to one of this
 	// question's own options. It is never serialized — every public and admin
 	// payload goes through an explicit DTO — and it is validated on write.

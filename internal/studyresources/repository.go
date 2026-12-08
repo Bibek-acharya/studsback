@@ -20,6 +20,9 @@ type ResourceFilters struct {
 	Type   string
 	Course string
 	Year   string
+	// Facets are the multi-value narrowing filters and the sort. They are applied
+	// to the admin list too, so the same query shape works in both.
+	Facets FacetFilters
 	// UploaderID restricts to one uploader's rows. The student's "my uploads"
 	// list sets it; nothing public does.
 	UploaderID uint
@@ -72,6 +75,7 @@ func (r *Repository) buildQuery(filters ResourceFilters) *gorm.DB {
 	if filters.Year != "" {
 		q = q.Where("year = ?", filters.Year)
 	}
+	q = applyFacetFilters(q, filters.Facets)
 	return q
 }
 
@@ -121,7 +125,7 @@ func (r *Repository) FindAll(filters ResourceFilters, page, limit int) ([]StudyR
 	var resources []StudyResource
 	offset := (page - 1) * limit
 	err := r.buildQuery(filters).
-		Order("created_at DESC, id DESC").
+		Order(facetOrder(filters.Facets.Sort)).
 		Offset(offset).
 		Limit(limit).
 		Find(&resources).Error

@@ -103,6 +103,8 @@ func TestMockTestRouteSurfaceIsExactlyThis(t *testing.T) {
 		"PUT /api/v1/admin/mock-tests/:id",
 		// Public browsing: the list carries summaries only.
 		"GET /api/v1/mock-tests",
+		// The filter panel's option lists and counts; published tests only.
+		"GET /api/v1/mock-tests/facets",
 		// THE gated route: the only one that releases a paper.
 		"GET /api/v1/mock-tests/:id",
 		// Owner-scoped attempt results. An attempt only exists if the owner was

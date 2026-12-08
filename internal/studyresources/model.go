@@ -13,12 +13,27 @@ type StudyResource struct {
 	ResourceType string `gorm:"not null;default:'';index:idx_study_resources_resource_type" json:"resource_type"`
 	Course       string `gorm:"default:'';index:idx_study_resources_course" json:"course"`
 	Year         string `gorm:"default:'';index:idx_study_resources_year" json:"year"`
-	FileName     string `gorm:"not null" json:"file_name"`
-	FilePath     string `gorm:"not null" json:"file_path"`
-	FileURL      string `gorm:"not null" json:"file_url"`
-	FileSize     int64  `gorm:"not null;default:0" json:"file_size"`
-	MimeType     string `gorm:"default:''" json:"mime_type"`
-	Downloads    int    `gorm:"not null;default:0" json:"downloads"`
+	// Catalogue facets. Every one is optional and empty means "not tagged", so
+	// rows that predate them stay listed and simply never match a facet filter.
+	// Level and Faculty are closed sets (see facets.go); the rest are labels.
+	Level        string `gorm:"type:varchar(40);not null;default:'';index:idx_study_resources_level" json:"level"`
+	Faculty      string `gorm:"type:varchar(60);not null;default:'';index:idx_study_resources_faculty" json:"faculty"`
+	Subject      string `gorm:"type:varchar(120);not null;default:'';index:idx_study_resources_subject" json:"subject"`
+	Board        string `gorm:"type:varchar(120);not null;default:'';index:idx_study_resources_board" json:"board"`
+	Language     string `gorm:"type:varchar(40);not null;default:'';index:idx_study_resources_language" json:"language"`
+	ExamType     string `gorm:"type:varchar(60);not null;default:''" json:"exam_type"`
+	Difficulty   string `gorm:"type:varchar(20);not null;default:''" json:"difficulty"`
+	AcademicYear string `gorm:"type:varchar(20);not null;default:''" json:"academic_year"`
+	// Pages is the document length, 0 when unknown. ExamMinutes is the suggested
+	// time for a model paper, 0 when unknown.
+	Pages       int    `gorm:"not null;default:0" json:"pages"`
+	ExamMinutes int    `gorm:"not null;default:0" json:"exam_minutes"`
+	FileName    string `gorm:"not null" json:"file_name"`
+	FilePath    string `gorm:"not null" json:"file_path"`
+	FileURL     string `gorm:"not null" json:"file_url"`
+	FileSize    int64  `gorm:"not null;default:0" json:"file_size"`
+	MimeType    string `gorm:"default:''" json:"mime_type"`
+	Downloads   int    `gorm:"not null;default:0" json:"downloads"`
 	// Views counts video-lecture stream requests. Documents keep using
 	// Downloads; the counter is incremented by the stream endpoint only.
 	Views int `gorm:"not null;default:0" json:"views"`

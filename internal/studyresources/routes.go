@@ -12,6 +12,7 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 		// Public metadata browsing. The public list and detail expose metadata
 		// only — no video bytes.
 		v1.GET("/study-resources", h.ListResources)
+		v1.GET("/study-resources/facets", h.ListFacets)
 		v1.GET("/study-resources/:id", h.GetResource)
 
 		// Range-aware inline playback for video lectures.

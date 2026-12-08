@@ -71,6 +71,9 @@ func TestStudyResourceRouteSurfaceIsExactlyThis(t *testing.T) {
 		// Public metadata browsing. No bytes, no drafts.
 		"GET /api/v1/study-resources",
 		"GET /api/v1/study-resources/:id",
+		// The filter panel's option lists and counts. Public like the list, and
+		// for the same reason: published metadata only.
+		"GET /api/v1/study-resources/facets",
 		// The two session-gated routes: the document download and the mint.
 		"GET /api/v1/study-resources/:id/download",
 		"GET /api/v1/study-resources/:id/playback-token",

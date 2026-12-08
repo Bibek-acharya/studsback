@@ -99,6 +99,16 @@ func TestLegacyResourcesRemainPublished(t *testing.T) {
 		`ALTER TABLE study_resources ADD COLUMN reviewed_by INTEGER`,
 		`ALTER TABLE study_resources ADD COLUMN reviewed_at DATETIME`,
 		`ALTER TABLE study_resources ADD COLUMN reject_reason TEXT`,
+		`ALTER TABLE study_resources ADD COLUMN level TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN faculty TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN board TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN language TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN exam_type TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN difficulty TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN academic_year TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE study_resources ADD COLUMN pages INT NOT NULL DEFAULT 0`,
+		`ALTER TABLE study_resources ADD COLUMN exam_minutes INT NOT NULL DEFAULT 0`,
 	} {
 		if err := db.Exec(stmt).Error; err != nil {
 			t.Fatalf("apply %q: %v", stmt, err)

@@ -79,6 +79,11 @@ func (s *Service) GetTests(filters TestFilters, page, limit int) ([]PublicMockTe
 	return out, total, nil
 }
 
+// FacetOptions returns the filter-panel vocabulary with counts.
+func (s *Service) FacetOptions() (map[string][]FacetOption, error) {
+	return s.repo.FacetOptions()
+}
+
 // GetAdminTests returns the admin list projection, including drafts.
 func (s *Service) GetAdminTests(filters TestFilters, page, limit int) ([]AdminMockTestSummaryDTO, int64, error) {
 	page, limit = normalizePageLimit(page, limit)
@@ -185,6 +190,9 @@ func (s *Service) CreateTest(req CreateMockTestRequest, createdBy uint) (*MockTe
 		IsPublished:     req.IsPublished == nil || *req.IsPublished,
 		CreatedBy:       createdBy,
 	}
+	if err := applyFacets(test, req.TestFacets); err != nil {
+		return nil, err
+	}
 	if err := s.repo.CreateTestWithGraph(test, seeds); err != nil {
 		return nil, err
 	}
@@ -221,6 +229,9 @@ func (s *Service) UpdateTest(id uint, req UpdateMockTestRequest) (*MockTestDTO, 
 			return nil, err
 		}
 		test.DurationMinutes = duration
+	}
+	if err := patchFacets(test, req.TestFacetsPatch); err != nil {
+		return nil, err
 	}
 	if req.IsPublished != nil {
 		test.IsPublished = *req.IsPublished
@@ -472,6 +483,7 @@ func validateGraph(questions []QuestionInput) ([]QuestionSeed, error) {
 		seeds = append(seeds, QuestionSeed{
 			Text:        text,
 			Explanation: sanitize.RichText(question.Explanation),
+			Topic:       cleanTopic(question.Topic),
 			Options:     options,
 		})
 	}
@@ -496,8 +508,16 @@ func toPublicSummary(test *MockTest, questionCount int) PublicMockTestSummaryDTO
 		Course:          test.Course,
 		Year:            test.Year,
 		DurationMinutes: test.DurationMinutes,
+		Level:           test.Level,
+		Faculty:         test.Faculty,
+		Subject:         test.Subject,
+		Board:           test.Board,
+		TestType:        test.TestType,
+		Difficulty:      test.Difficulty,
 		Views:           test.Views,
+		Attempts:        test.Attempts,
 		QuestionCount:   questionCount,
+		TotalMarks:      questionCount,
 		CreatedAt:       formatTime(test.CreatedAt),
 		UpdatedAt:       formatTime(test.UpdatedAt),
 	}
@@ -511,8 +531,15 @@ func toPublicDetail(test *MockTest) PublicMockTestDetailDTO {
 		Course:          test.Course,
 		Year:            test.Year,
 		DurationMinutes: test.DurationMinutes,
+		Level:           test.Level,
+		Faculty:         test.Faculty,
+		Subject:         test.Subject,
+		Board:           test.Board,
+		TestType:        test.TestType,
+		Difficulty:      test.Difficulty,
 		Views:           test.Views,
 		QuestionCount:   len(test.Questions),
+		TotalMarks:      len(test.Questions),
 		CreatedAt:       formatTime(test.CreatedAt),
 		UpdatedAt:       formatTime(test.UpdatedAt),
 		Questions:       make([]PublicMockQuestionDTO, 0, len(test.Questions)),
@@ -522,6 +549,7 @@ func toPublicDetail(test *MockTest) PublicMockTestDetailDTO {
 		publicQuestion := PublicMockQuestionDTO{
 			ID:           question.ID,
 			QuestionText: question.QuestionText,
+			Topic:        question.Topic,
 			Order:        question.Order,
 			Options:      make([]PublicMockOptionDTO, 0, len(question.Options)),
 		}
@@ -545,6 +573,12 @@ func toAdminDTO(test *MockTest) *MockTestDTO {
 		Course:          test.Course,
 		Year:            test.Year,
 		DurationMinutes: test.DurationMinutes,
+		Level:           test.Level,
+		Faculty:         test.Faculty,
+		Subject:         test.Subject,
+		Board:           test.Board,
+		TestType:        test.TestType,
+		Difficulty:      test.Difficulty,
 		IsPublished:     test.IsPublished,
 		Views:           test.Views,
 		Attempts:        test.Attempts,
@@ -560,6 +594,7 @@ func toAdminDTO(test *MockTest) *MockTestDTO {
 			ID:              question.ID,
 			QuestionText:    question.QuestionText,
 			Explanation:     question.Explanation,
+			Topic:           question.Topic,
 			Order:           question.Order,
 			CorrectOptionID: question.CorrectOptionID,
 			Options:         make([]MockOptionDTO, 0, len(question.Options)),
@@ -574,6 +609,16 @@ func toAdminDTO(test *MockTest) *MockTestDTO {
 		dto.Questions = append(dto.Questions, adminQuestion)
 	}
 	return dto
+}
+
+// maxTopicBytes keeps a topic inside the varchar(80) column (80 bytes is never
+// more than 80 characters).
+const maxTopicBytes = 80
+
+// cleanTopic trims a topic label and caps it on a rune boundary. A topic is a
+// plain label rendered as text, never as HTML.
+func cleanTopic(raw string) string {
+	return sanitize.TruncatePlainText(raw, maxTopicBytes)
 }
 
 func formatTime(t time.Time) string {

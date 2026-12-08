@@ -6,18 +6,20 @@ package mocktests
 // Option rows are never accepted from the client: the server assigns IDs and
 // resolves the answer key from the is_correct flag.
 type CreateMockTestRequest struct {
-	Title           string          `json:"title" binding:"required"`
-	Description     string          `json:"description"`
-	Course          string          `json:"course"`
-	Year            string          `json:"year"`
-	DurationMinutes *int            `json:"duration_minutes"`
-	IsPublished     *bool           `json:"is_published"`
-	Questions       []QuestionInput `json:"questions" binding:"required"`
+	Title           string `json:"title" binding:"required"`
+	Description     string `json:"description"`
+	Course          string `json:"course"`
+	Year            string `json:"year"`
+	DurationMinutes *int   `json:"duration_minutes"`
+	IsPublished     *bool  `json:"is_published"`
+	TestFacets
+	Questions []QuestionInput `json:"questions" binding:"required"`
 }
 
 type QuestionInput struct {
 	QuestionText string        `json:"question_text" binding:"required"`
 	Explanation  string        `json:"explanation"`
+	Topic        string        `json:"topic"`
 	Options      []OptionInput `json:"options" binding:"required"`
 }
 
@@ -29,13 +31,14 @@ type OptionInput struct {
 // UpdateMockTestRequest replaces the whole graph atomically: any provided
 // question/option list becomes the new, complete set for the test.
 type UpdateMockTestRequest struct {
-	Title           *string         `json:"title"`
-	Description     *string         `json:"description"`
-	Course          *string         `json:"course"`
-	Year            *string         `json:"year"`
-	DurationMinutes *int            `json:"duration_minutes"`
-	IsPublished     *bool           `json:"is_published"`
-	Questions       []QuestionInput `json:"questions"`
+	Title           *string `json:"title"`
+	Description     *string `json:"description"`
+	Course          *string `json:"course"`
+	Year            *string `json:"year"`
+	DurationMinutes *int    `json:"duration_minutes"`
+	IsPublished     *bool   `json:"is_published"`
+	TestFacetsPatch
+	Questions []QuestionInput `json:"questions"`
 }
 
 // ---------------------------------------------------------------- public input
@@ -72,6 +75,12 @@ type MockTestDTO struct {
 	Course          string            `json:"course"`
 	Year            string            `json:"year"`
 	DurationMinutes int               `json:"duration_minutes"`
+	Level           string            `json:"level"`
+	Faculty         string            `json:"faculty"`
+	Subject         string            `json:"subject"`
+	Board           string            `json:"board"`
+	TestType        string            `json:"test_type"`
+	Difficulty      string            `json:"difficulty"`
 	IsPublished     bool              `json:"is_published"`
 	Views           int               `json:"views"`
 	Attempts        int               `json:"attempts"`
@@ -86,6 +95,7 @@ type MockQuestionDTO struct {
 	ID              uint            `json:"id"`
 	QuestionText    string          `json:"question_text"`
 	Explanation     string          `json:"explanation"`
+	Topic           string          `json:"topic"`
 	Order           int             `json:"order"`
 	CorrectOptionID uint            `json:"correct_option_id"`
 	Options         []MockOptionDTO `json:"options"`
@@ -108,10 +118,20 @@ type PublicMockTestSummaryDTO struct {
 	Course          string `json:"course"`
 	Year            string `json:"year"`
 	DurationMinutes int    `json:"duration_minutes"`
+	Level           string `json:"level"`
+	Faculty         string `json:"faculty"`
+	Subject         string `json:"subject"`
+	Board           string `json:"board"`
+	TestType        string `json:"test_type"`
+	Difficulty      string `json:"difficulty"`
 	Views           int    `json:"views"`
+	Attempts        int    `json:"attempts"`
 	QuestionCount   int    `json:"question_count"`
-	CreatedAt       string `json:"created_at"`
-	UpdatedAt       string `json:"updated_at"`
+	// TotalMarks is what a perfect attempt scores. Grading awards one mark per
+	// correct answer and deducts nothing, so it equals the question count.
+	TotalMarks int    `json:"total_marks"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
 }
 
 // PublicMockTestDetailDTO is the public test view. There is deliberately no
@@ -124,8 +144,15 @@ type PublicMockTestDetailDTO struct {
 	Course          string                  `json:"course"`
 	Year            string                  `json:"year"`
 	DurationMinutes int                     `json:"duration_minutes"`
+	Level           string                  `json:"level"`
+	Faculty         string                  `json:"faculty"`
+	Subject         string                  `json:"subject"`
+	Board           string                  `json:"board"`
+	TestType        string                  `json:"test_type"`
+	Difficulty      string                  `json:"difficulty"`
 	Views           int                     `json:"views"`
 	QuestionCount   int                     `json:"question_count"`
+	TotalMarks      int                     `json:"total_marks"`
 	CreatedAt       string                  `json:"created_at"`
 	UpdatedAt       string                  `json:"updated_at"`
 	Questions       []PublicMockQuestionDTO `json:"questions"`
@@ -134,6 +161,7 @@ type PublicMockTestDetailDTO struct {
 type PublicMockQuestionDTO struct {
 	ID           uint                  `json:"id"`
 	QuestionText string                `json:"question_text"`
+	Topic        string                `json:"topic"`
 	Order        int                   `json:"order"`
 	Options      []PublicMockOptionDTO `json:"options"`
 }

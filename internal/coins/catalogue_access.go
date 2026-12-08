@@ -53,6 +53,7 @@ import (
 
 	"studsphere/backend/internal/shared/httpx"
 	"studsphere/backend/internal/shared/response"
+	"studsphere/backend/internal/studyresources"
 
 	"github.com/gin-gonic/gin"
 )
@@ -87,6 +88,16 @@ type CatalogueItem struct {
 	Description     string    `json:"description,omitempty"`
 	Course          string    `json:"course,omitempty"`
 	Year            string    `json:"year,omitempty"`
+	Level           string    `json:"level,omitempty"`
+	Faculty         string    `json:"faculty,omitempty"`
+	Subject         string    `json:"subject,omitempty"`
+	Board           string    `json:"board,omitempty"`
+	Language        string    `json:"language,omitempty"`
+	ExamType        string    `json:"exam_type,omitempty"`
+	Difficulty      string    `json:"difficulty,omitempty"`
+	AcademicYear    string    `json:"academic_year,omitempty"`
+	Pages           int       `json:"pages,omitempty"`
+	ExamMinutes     int       `json:"exam_minutes,omitempty"`
 	FileName        string    `json:"file_name,omitempty"`
 	FileURL         string    `json:"file_url,omitempty"`
 	FileSize        int64     `json:"file_size,omitempty"`
@@ -179,6 +190,9 @@ type CatalogueFilters struct {
 	Search string
 	Course string
 	Year   string
+	// Facets are the multi-value narrowing filters and the sort, the same ones
+	// the public list reads, so one URL means the same thing on both.
+	Facets studyresources.FacetFilters
 }
 
 // catalogueFiltersFromQuery reads the list query the frontend already sends.
@@ -190,6 +204,7 @@ func catalogueFiltersFromQuery(c *gin.Context) CatalogueFilters {
 		Search: c.Query("q"),
 		Course: c.Query("course"),
 		Year:   c.Query("year"),
+		Facets: studyresources.FacetFiltersFromQuery(c),
 	}
 }
 

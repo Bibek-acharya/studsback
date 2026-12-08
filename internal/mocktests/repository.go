@@ -25,6 +25,7 @@ type OptionSeed struct {
 type QuestionSeed struct {
 	Text        string
 	Explanation string
+	Topic       string
 	Options     []OptionSeed
 }
 
@@ -33,6 +34,30 @@ type TestFilters struct {
 	Course        string
 	Year          string
 	PublishedOnly bool
+	Facets        FacetFilters
+	// Sort is one of the Sort* constants; anything else keeps the default.
+	Sort string
+}
+
+const (
+	SortPopular  = "popular"
+	SortNewest   = "newest"
+	SortShortest = "shortest"
+)
+
+// orderClause maps the public sort names to a fixed ORDER BY. The value never
+// comes from the client verbatim, so nothing is interpolated into the query.
+// Newest is the default; every clause ends on id so pages never overlap.
+func orderClause(sort string) string {
+	switch sort {
+	case SortPopular:
+		return "attempts DESC, views DESC, created_at DESC, id DESC"
+	case SortShortest:
+		// Unspecified durations (0) sort last, not first.
+		return "CASE WHEN duration_minutes > 0 THEN 0 ELSE 1 END, duration_minutes ASC, created_at DESC, id DESC"
+	default:
+		return "created_at DESC, id DESC"
+	}
 }
 
 func (r *Repository) buildQuery(filters TestFilters) *gorm.DB {
@@ -52,6 +77,7 @@ func (r *Repository) buildQuery(filters TestFilters) *gorm.DB {
 	if filters.Year != "" {
 		q = q.Where("year = ?", filters.Year)
 	}
+	q = applyFacetFilters(q, filters.Facets)
 	return q
 }
 
@@ -63,7 +89,7 @@ func (r *Repository) FindAll(filters TestFilters, page, limit int) ([]MockTest, 
 
 	var tests []MockTest
 	err := r.buildQuery(filters).
-		Order("created_at DESC, id DESC").
+		Order(orderClause(filters.Sort)).
 		Offset((page - 1) * limit).
 		Limit(limit).
 		Find(&tests).Error
@@ -187,6 +213,7 @@ func insertGraph(tx *gorm.DB, testID uint, seeds []QuestionSeed) error {
 			MockTestID:   testID,
 			QuestionText: seed.Text,
 			Explanation:  seed.Explanation,
+			Topic:        seed.Topic,
 			Order:        qi + 1,
 		}
 		// Insert the question first so options can reference it.

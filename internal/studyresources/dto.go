@@ -6,6 +6,7 @@ type CreateResourceRequest struct {
 	Course       string `form:"course"`
 	Year         string `form:"year"`
 	Description  string `form:"description"`
+	Facets
 	// DurationSeconds is optional and only meaningful for video lectures.
 	DurationSeconds *int  `form:"duration_seconds"`
 	IsPublished     *bool `form:"is_published"`
@@ -19,6 +20,7 @@ type UpdateResourceRequest struct {
 	Description     *string `json:"description"`
 	DurationSeconds *int    `json:"duration_seconds"`
 	IsPublished     *bool   `json:"is_published"`
+	FacetsPatch
 }
 
 // RejectResourceRequest is the body of POST /admin/study-resources/:id/reject.

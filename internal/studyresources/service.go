@@ -132,6 +132,9 @@ func (s *Service) UpdateResource(id uint, req UpdateResourceRequest) (*StudyReso
 	if req.DurationSeconds != nil {
 		resource.DurationSeconds = *req.DurationSeconds
 	}
+	if err := patchFacets(resource, req.FacetsPatch); err != nil {
+		return nil, err
+	}
 	if req.IsPublished != nil {
 		resource.IsPublished = *req.IsPublished
 	}
@@ -165,6 +168,11 @@ func (s *Service) DistinctFacets() ([]string, []string, error) {
 		courses = []string{}
 	}
 	return years, courses, nil
+}
+
+// FacetOptions returns the filter-panel vocabulary for one collection type.
+func (s *Service) FacetOptions(resourceType string) (map[string][]FacetOption, error) {
+	return s.repo.FacetOptions(resourceType)
 }
 
 func (s *Service) DeleteResource(id uint) error {
