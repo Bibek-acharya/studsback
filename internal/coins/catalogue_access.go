@@ -162,6 +162,37 @@ type CatalogueEntitlements interface {
 	RemainingAllowance(ctx context.Context, userID uint, now time.Time) (*AllowanceStatus, error)
 }
 
+// CatalogueFilters is the narrowing the catalogue list accepts, mirroring the
+// public list's query (type, q, course, year).
+//
+// It exists because this route IS the catalogue for a signed-in student: the
+// category pages send `?type=past-questions` and expect only that collection
+// back. Reading page/limit alone served the whole catalogue on every page, so
+// Past Questions appeared under Study Notes, Model Questions and Syllabus too.
+//
+// A struct of this package's own rather than studyresources.ResourceFilters,
+// for the direction reason above: the port must not make the catalogue's model
+// part of the annotation logic's contract. Empty fields mean "no narrowing",
+// exactly as they do on the public route.
+type CatalogueFilters struct {
+	Type   string
+	Search string
+	Course string
+	Year   string
+}
+
+// catalogueFiltersFromQuery reads the list query the frontend already sends.
+// The names are the public route's names, so one URL means the same thing on
+// both catalogues.
+func catalogueFiltersFromQuery(c *gin.Context) CatalogueFilters {
+	return CatalogueFilters{
+		Type:   c.Query("type"),
+		Search: c.Query("q"),
+		Course: c.Query("course"),
+		Year:   c.Query("year"),
+	}
+}
+
 // CatalogueLister returns the page of catalogue items to annotate.
 //
 // A PORT rather than a dependency on `*studyresources.Service`, for the direction
@@ -169,7 +200,7 @@ type CatalogueEntitlements interface {
 // type — but a port keeps the annotation logic testable and lets main.go own the
 // mapping, which is where the dependency between the two modules is visible.
 type CatalogueLister interface {
-	ListCatalogue(ctx context.Context, page, limit int) ([]CatalogueItem, error)
+	ListCatalogue(ctx context.Context, filters CatalogueFilters, page, limit int) ([]CatalogueItem, error)
 }
 
 // AnnotatedCatalogueItem is one item with its block attached, or without.
@@ -352,7 +383,7 @@ func (a *CatalogueAccessAPI) Access(c *gin.Context) {
 	page := queryInt(c, "page", 1)
 	limit := queryInt(c, "limit", 20)
 
-	items, err := a.lister.ListCatalogue(c.Request.Context(), page, limit)
+	items, err := a.lister.ListCatalogue(c.Request.Context(), catalogueFiltersFromQuery(c), page, limit)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to fetch study resources")
 		return

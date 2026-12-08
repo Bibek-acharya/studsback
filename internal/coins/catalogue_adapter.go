@@ -52,13 +52,20 @@ func NewCatalogueLister(svc *studyresources.Service) CatalogueLister {
 // place that knows the catalogue's shape, rather than by whatever the annotation
 // logic happens to expose.
 func (c studyresourcesCatalogue) ListCatalogue(
-	ctx context.Context, page, limit int,
+	ctx context.Context, filters CatalogueFilters, page, limit int,
 ) ([]CatalogueItem, error) {
 	if c.svc == nil {
 		return nil, ErrNoDatabase
 	}
 	resources, _, err := c.svc.GetResources(
-		studyresources.ResourceFilters{PublishedOnly: true}, page, limit,
+		studyresources.ResourceFilters{
+			PublishedOnly: true,
+			Type:          filters.Type,
+			Search:        filters.Search,
+			Course:        filters.Course,
+			Year:          filters.Year,
+		},
+		page, limit,
 	)
 	if err != nil {
 		return nil, err

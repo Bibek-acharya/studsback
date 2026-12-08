@@ -424,7 +424,7 @@ type fakeCatalogueLister struct {
 	err   error
 }
 
-func (f fakeCatalogueLister) ListCatalogue(_ context.Context, _, _ int) ([]CatalogueItem, error) {
+func (f fakeCatalogueLister) ListCatalogue(_ context.Context, _ CatalogueFilters, _, _ int) ([]CatalogueItem, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
