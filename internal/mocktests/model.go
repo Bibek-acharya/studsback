@@ -27,6 +27,11 @@ type MockTest struct {
 	Difficulty string `gorm:"type:varchar(20);not null;default:''" json:"difficulty"`
 	// IsPublished defaults to TRUE so the public endpoints work for freshly
 	// created tests; drafts are opt-in.
+	// RatingAvg and RatingCount are the denormalised score, written only by the
+	// ratings package. They make "minimum rating" and "highest rated" plain
+	// column operations on the list.
+	RatingAvg   float64        `gorm:"type:numeric(3,1);not null;default:0;index" json:"rating"`
+	RatingCount int            `gorm:"not null;default:0" json:"reviews"`
 	IsPublished bool           `gorm:"not null;default:true;index:idx_mock_tests_published" json:"is_published"`
 	Views       int            `gorm:"not null;default:0" json:"views"`
 	Attempts    int            `gorm:"not null;default:0" json:"attempts"`

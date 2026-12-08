@@ -82,6 +82,7 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 		{
 			student.POST("", h.SubmitResource)
 			student.GET("/mine", h.MyUploads)
+			student.PUT("/:id/mine", h.EditMySubmission)
 		}
 	}
 }

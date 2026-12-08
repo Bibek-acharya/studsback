@@ -43,6 +43,7 @@ const (
 	SortPopular  = "popular"
 	SortNewest   = "newest"
 	SortShortest = "shortest"
+	SortRating   = "rating"
 )
 
 // orderClause maps the public sort names to a fixed ORDER BY. The value never
@@ -52,6 +53,8 @@ func orderClause(sort string) string {
 	switch sort {
 	case SortPopular:
 		return "attempts DESC, views DESC, created_at DESC, id DESC"
+	case SortRating:
+		return "rating_avg DESC, rating_count DESC, created_at DESC, id DESC"
 	case SortShortest:
 		// Unspecified durations (0) sort last, not first.
 		return "CASE WHEN duration_minutes > 0 THEN 0 ELSE 1 END, duration_minutes ASC, created_at DESC, id DESC"

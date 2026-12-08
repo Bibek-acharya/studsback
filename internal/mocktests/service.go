@@ -516,6 +516,8 @@ func toPublicSummary(test *MockTest, questionCount int) PublicMockTestSummaryDTO
 		Difficulty:      test.Difficulty,
 		Views:           test.Views,
 		Attempts:        test.Attempts,
+		Rating:          test.RatingAvg,
+		Reviews:         test.RatingCount,
 		QuestionCount:   questionCount,
 		TotalMarks:      questionCount,
 		CreatedAt:       formatTime(test.CreatedAt),

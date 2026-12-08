@@ -2,8 +2,10 @@ package mocktests
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"studsphere/backend/internal/shared/httpx"
 	"studsphere/backend/internal/shared/response"
@@ -297,6 +299,42 @@ func (h *Handler) CreateTest(c *gin.Context) {
 		return
 	}
 	response.Success(c, http.StatusCreated, "Mock test created", test)
+}
+
+// ImportQuestions handles POST /api/v1/admin/mock-tests/import: parses an
+// uploaded CSV question bank and returns the questions plus per-row problems.
+// It saves nothing; the editor merges the result into its draft.
+func (h *Handler) ImportQuestions(c *gin.Context) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "A CSV file is required")
+		return
+	}
+	if !strings.HasSuffix(strings.ToLower(fileHeader.Filename), ".csv") {
+		response.Error(c, http.StatusBadRequest, "Only CSV files are supported; export your sheet as CSV")
+		return
+	}
+	if fileHeader.Size > MaxImportBytes {
+		response.Error(c, http.StatusRequestEntityTooLarge, "The file is larger than 2 MB")
+		return
+	}
+	file, err := fileHeader.Open()
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Could not read the file")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, MaxImportBytes+1))
+	if err != nil || len(data) > MaxImportBytes {
+		response.Error(c, http.StatusBadRequest, "Could not read the file")
+		return
+	}
+	result, err := ParseQuestionCSV(data)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	response.Success(c, http.StatusOK, "File read", result)
 }
 
 // UpdateTest handles PUT /api/v1/admin/mock-tests/:id, replacing the question

@@ -224,6 +224,49 @@ func (h *Handler) SubmitResource(c *gin.Context) {
 	response.Success(c, http.StatusAccepted, "Resource submitted for review", submitted)
 }
 
+// EditMySubmission is PUT /api/v1/study-resources/:id/mine — the uploader
+// correcting details while the submission is still in review.
+func (h *Handler) EditMySubmission(c *gin.Context) {
+	if h.approval == nil {
+		response.Error(c, http.StatusInternalServerError, "Submissions are not available")
+		return
+	}
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "Invalid resource ID")
+		return
+	}
+	var req UpdateResourceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	// A student edits details only: never the type, publication or duration.
+	req.ResourceType, req.IsPublished, req.DurationSeconds = nil, nil, nil
+	if req.Description != nil {
+		cleaned := sanitizeDescription(*req.Description)
+		req.Description = &cleaned
+	}
+	resource, err := h.approval.EditSubmission(uint(id), userID, req)
+	switch {
+	case err == nil:
+		response.Success(c, http.StatusOK, "Submission updated", resource)
+	case errors.Is(err, ErrNotYours):
+		response.Error(c, http.StatusNotFound, err.Error())
+	case errors.Is(err, ErrNotEditable):
+		response.Error(c, http.StatusConflict, err.Error())
+	case isFacetError(err):
+		response.Error(c, http.StatusBadRequest, err.Error())
+	default:
+		response.Error(c, http.StatusInternalServerError, "Failed to update submission")
+	}
+}
+
 // MyUploads is GET /api/v1/study-resources/mine — the student's own submissions
 // with their approval state.
 //

@@ -293,3 +293,49 @@ func (a *ApprovalService) announce(resource *StudyResource, eventKey string) {
 		},
 	})
 }
+
+// ErrNotEditable is returned when a student tries to change a submission that is
+// already live: an approved resource is the moderator's decision, not theirs.
+var ErrNotEditable = errors.New("only a submission still in review can be edited")
+
+// ErrNotYours hides the existence of other students' uploads: the same answer a
+// missing id gets.
+var ErrNotYours = errors.New("resource not found")
+
+// EditSubmission lets the uploader correct the details of a submission still in
+// review. The file itself is not replaceable here.
+//
+// A rejected row is deliberately NOT editable: rejection is terminal (see
+// ApprovalRejected), so reopening it would reverse a moderator's decision. The
+// student submits a fresh upload instead. The row stays unpublished and unpaid.
+func (a *ApprovalService) EditSubmission(resourceID, userID uint, req UpdateResourceRequest) (*StudyResource, error) {
+	if a == nil || a.repo == nil {
+		return nil, ErrNotYours
+	}
+	resource, err := a.repo.FindResourceByID(resourceID)
+	if err != nil || resource.UploadedBy != userID || userID == 0 {
+		return nil, ErrNotYours
+	}
+	if resource.ApprovalStatus != ApprovalPending {
+		return nil, ErrNotEditable
+	}
+	if req.Title != nil {
+		resource.Title = *req.Title
+	}
+	if req.Course != nil {
+		resource.Course = *req.Course
+	}
+	if req.Year != nil {
+		resource.Year = *req.Year
+	}
+	if req.Description != nil {
+		resource.Description = *req.Description
+	}
+	if err := patchFacets(resource, req.FacetsPatch); err != nil {
+		return nil, err
+	}
+	if err := a.repo.UpdateResource(resource); err != nil {
+		return nil, err
+	}
+	return resource, nil
+}

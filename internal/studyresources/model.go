@@ -26,14 +26,21 @@ type StudyResource struct {
 	AcademicYear string `gorm:"type:varchar(20);not null;default:''" json:"academic_year"`
 	// Pages is the document length, 0 when unknown. ExamMinutes is the suggested
 	// time for a model paper, 0 when unknown.
-	Pages       int    `gorm:"not null;default:0" json:"pages"`
-	ExamMinutes int    `gorm:"not null;default:0" json:"exam_minutes"`
-	FileName    string `gorm:"not null" json:"file_name"`
-	FilePath    string `gorm:"not null" json:"file_path"`
-	FileURL     string `gorm:"not null" json:"file_url"`
-	FileSize    int64  `gorm:"not null;default:0" json:"file_size"`
-	MimeType    string `gorm:"default:''" json:"mime_type"`
-	Downloads   int    `gorm:"not null;default:0" json:"downloads"`
+	Pages       int `gorm:"not null;default:0" json:"pages"`
+	ExamMinutes int `gorm:"not null;default:0" json:"exam_minutes"`
+	// RatingAvg and RatingCount are the denormalised score, written only by the
+	// ratings package. They make "minimum rating" and "highest rated" plain
+	// column operations on the list.
+	RatingAvg   float64 `gorm:"type:numeric(3,1);not null;default:0;index" json:"rating"`
+	RatingCount int     `gorm:"not null;default:0" json:"reviews"`
+	// UploaderName is "First L." of the uploader, filled for the list only.
+	UploaderName string `gorm:"-" json:"uploader"`
+	FileName     string `gorm:"not null" json:"file_name"`
+	FilePath     string `gorm:"not null" json:"file_path"`
+	FileURL      string `gorm:"not null" json:"file_url"`
+	FileSize     int64  `gorm:"not null;default:0" json:"file_size"`
+	MimeType     string `gorm:"default:''" json:"mime_type"`
+	Downloads    int    `gorm:"not null;default:0" json:"downloads"`
 	// Views counts video-lecture stream requests. Documents keep using
 	// Downloads; the counter is incremented by the stream endpoint only.
 	Views int `gorm:"not null;default:0" json:"views"`

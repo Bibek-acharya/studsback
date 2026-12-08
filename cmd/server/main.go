@@ -38,6 +38,7 @@ import (
 	"studsphere/backend/internal/mocktests"
 	"studsphere/backend/internal/notification"
 	"studsphere/backend/internal/pressmedia"
+	"studsphere/backend/internal/ratings"
 	"studsphere/backend/internal/projectshiksha"
 	"studsphere/backend/internal/review"
 	"studsphere/backend/internal/scholarship"
@@ -341,6 +342,7 @@ func main() {
 		// know what gets created.
 		&coins.CoinEconomyDaily{},
 		&pressmedia.PressMediaItem{},
+		&ratings.Review{},
 		&downloadcenter.DownloadItem{},
 		&domain.Conversation{},
 		&domain.Message{},
@@ -1051,6 +1053,8 @@ func main() {
 	// the paper gate is attached to, and building a second here would silently drop
 	// the gate from the registered routes.
 	mocktests.RegisterRoutes(router, authMW, studyResourcesRoleMW, mockTestsHandler)
+	// Star ratings and reviews for study resources and mock tests.
+	ratings.RegisterRoutes(router, authMW, middleware.OptionalAuth(), ratings.NewHandler(ratings.NewRepository(db)))
 
 	// Media & press + download center: superadmin-guarded like study resources.
 	pressMediaRoleMW := middleware.RequireRole("superadmin", "super_admin")

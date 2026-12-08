@@ -112,21 +112,23 @@ type MockOptionDTO struct {
 // PublicMockTestSummaryDTO is used by the public list. It has no question
 // graph at all, so the answer key cannot be inferred from it.
 type PublicMockTestSummaryDTO struct {
-	ID              uint   `json:"id"`
-	Title           string `json:"title"`
-	Description     string `json:"description"`
-	Course          string `json:"course"`
-	Year            string `json:"year"`
-	DurationMinutes int    `json:"duration_minutes"`
-	Level           string `json:"level"`
-	Faculty         string `json:"faculty"`
-	Subject         string `json:"subject"`
-	Board           string `json:"board"`
-	TestType        string `json:"test_type"`
-	Difficulty      string `json:"difficulty"`
-	Views           int    `json:"views"`
-	Attempts        int    `json:"attempts"`
-	QuestionCount   int    `json:"question_count"`
+	ID              uint    `json:"id"`
+	Title           string  `json:"title"`
+	Description     string  `json:"description"`
+	Course          string  `json:"course"`
+	Year            string  `json:"year"`
+	DurationMinutes int     `json:"duration_minutes"`
+	Level           string  `json:"level"`
+	Faculty         string  `json:"faculty"`
+	Subject         string  `json:"subject"`
+	Board           string  `json:"board"`
+	TestType        string  `json:"test_type"`
+	Difficulty      string  `json:"difficulty"`
+	Views           int     `json:"views"`
+	Attempts        int     `json:"attempts"`
+	Rating          float64 `json:"rating"`
+	Reviews         int     `json:"reviews"`
+	QuestionCount   int     `json:"question_count"`
 	// TotalMarks is what a perfect attempt scores. Grading awards one mark per
 	// correct answer and deducts nothing, so it equals the question count.
 	TotalMarks int    `json:"total_marks"`

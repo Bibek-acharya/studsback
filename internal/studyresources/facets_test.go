@@ -140,3 +140,21 @@ func TestApplyFacetsValidates(t *testing.T) {
 		t.Errorf("splitList = %v", got)
 	}
 }
+
+func TestMinRatingAndRatingSort(t *testing.T) {
+	repo := seedFacetResources(t)
+	repo.db.Model(&StudyResource{}).Where("title = ?", "A").Updates(map[string]interface{}{"rating_avg": 4.6, "rating_count": 10})
+	repo.db.Model(&StudyResource{}).Where("title = ?", "B").Updates(map[string]interface{}{"rating_avg": 4.1, "rating_count": 3})
+	got, _, err := repo.FindAll(ResourceFilters{PublishedOnly: true, Facets: FacetFilters{MinRating: 4.5}}, 1, 20)
+	if err != nil || len(got) != 1 || got[0].Title != "A" {
+		t.Fatalf("min rating 4.5: %v %v", titles(got), err)
+	}
+	got, _, _ = repo.FindAll(ResourceFilters{PublishedOnly: true, Facets: FacetFilters{MinRating: 4}}, 1, 20)
+	if len(got) != 2 {
+		t.Fatalf("min rating 4: %v", titles(got))
+	}
+	got, _, _ = repo.FindAll(ResourceFilters{PublishedOnly: true, Facets: FacetFilters{Sort: SortRating}}, 1, 20)
+	if got[0].Title != "A" || got[1].Title != "B" {
+		t.Fatalf("rating sort: %s %s", got[0].Title, got[1].Title)
+	}
+}

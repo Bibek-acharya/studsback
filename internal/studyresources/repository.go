@@ -3,6 +3,7 @@ package studyresources
 import (
 	"sort"
 	"strings"
+	"studsphere/backend/internal/ratings"
 
 	"gorm.io/gorm"
 )
@@ -129,7 +130,41 @@ func (r *Repository) FindAll(filters ResourceFilters, page, limit int) ([]StudyR
 		Offset(offset).
 		Limit(limit).
 		Find(&resources).Error
+	if err == nil {
+		r.fillUploaderNames(resources)
+	}
 	return resources, total, err
+}
+
+// fillUploaderNames sets "First L." on each row from one users query. A row with
+// no resolvable uploader (admin-seeded, or a removed account) is left blank and
+// the client shows the site name.
+func (r *Repository) fillUploaderNames(resources []StudyResource) {
+	ids := make([]uint, 0, len(resources))
+	for _, res := range resources {
+		if res.UploadedBy != 0 {
+			ids = append(ids, res.UploadedBy)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var users []struct {
+		ID        uint
+		FirstName string
+		LastName  string
+	}
+	if err := r.db.Table("users").Select("id, first_name, last_name").
+		Where("id IN ? AND deleted_at IS NULL", ids).Scan(&users).Error; err != nil {
+		return
+	}
+	names := make(map[uint]string, len(users))
+	for _, u := range users {
+		names[u.ID] = ratings.DisplayName(u.FirstName, u.LastName)
+	}
+	for i := range resources {
+		resources[i].UploaderName = names[resources[i].UploadedBy]
+	}
 }
 
 func (r *Repository) FindResourceByID(id uint) (*StudyResource, error) {

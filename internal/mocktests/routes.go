@@ -60,6 +60,8 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 		{
 			admin.GET("", h.AdminListTests)
 			admin.GET("/:id", h.AdminGetTest)
+			// Registered before "/:id" so "import" is not read as an id.
+			admin.POST("/import", h.ImportQuestions)
 			admin.POST("", h.CreateTest)
 			admin.PUT("/:id", h.UpdateTest)
 			admin.DELETE("/:id", h.DeleteTest)

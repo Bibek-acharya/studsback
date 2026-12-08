@@ -3,6 +3,7 @@ package mocktests
 import (
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -87,13 +88,20 @@ type FacetFilters struct {
 	Difficulties []string
 	// Durations are bucket names: "under-60", "60-90", "over-90".
 	Durations []string
+	// MinRating keeps tests rated at least this many stars (0 = any).
+	MinRating float64
 }
 
 // FacetFiltersFromQuery reads the facet query parameters.
 func FacetFiltersFromQuery(c *gin.Context) FacetFilters {
 	list := func(key string) []string { return catalog.SplitList(c.QueryArray(key)) }
+	minRating, _ := strconv.ParseFloat(c.Query("min_rating"), 64)
+	if minRating < 0 || minRating > 5 {
+		minRating = 0
+	}
 	return FacetFilters{
-		Levels: list("level"), Faculties: list("faculty"), Subjects: list("subject"),
+		MinRating: minRating,
+		Levels:    list("level"), Faculties: list("faculty"), Subjects: list("subject"),
 		Boards: list("board"), TestTypes: list("test_type"),
 		Difficulties: list("difficulty"), Durations: list("duration"),
 	}
@@ -111,6 +119,9 @@ func applyFacetFilters(q *gorm.DB, f FacetFilters) *gorm.DB {
 	in("board", f.Boards)
 	in("test_type", f.TestTypes)
 	in("difficulty", f.Difficulties)
+	if f.MinRating > 0 {
+		q = q.Where("rating_avg >= ? AND rating_count > 0", f.MinRating)
+	}
 	if len(f.Durations) > 0 {
 		var clauses []string
 		for _, bucket := range f.Durations {

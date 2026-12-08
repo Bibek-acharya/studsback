@@ -88,6 +88,9 @@ type CatalogueItem struct {
 	Description     string    `json:"description,omitempty"`
 	Course          string    `json:"course,omitempty"`
 	Year            string    `json:"year,omitempty"`
+	Rating          float64   `json:"rating"`
+	Reviews         int       `json:"reviews"`
+	Uploader        string    `json:"uploader,omitempty"`
 	Level           string    `json:"level,omitempty"`
 	Faculty         string    `json:"faculty,omitempty"`
 	Subject         string    `json:"subject,omitempty"`

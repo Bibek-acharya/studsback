@@ -100,6 +100,8 @@ func TestMockTestRouteSurfaceIsExactlyThis(t *testing.T) {
 		"GET /api/v1/admin/mock-tests",
 		"GET /api/v1/admin/mock-tests/:id",
 		"POST /api/v1/admin/mock-tests",
+		// Parses a CSV question bank for the editor; saves nothing.
+		"POST /api/v1/admin/mock-tests/import",
 		"PUT /api/v1/admin/mock-tests/:id",
 		// Public browsing: the list carries summaries only.
 		"GET /api/v1/mock-tests",

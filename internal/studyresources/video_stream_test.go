@@ -95,6 +95,8 @@ func TestLegacyResourcesRemainPublished(t *testing.T) {
 		`ALTER TABLE study_resources ADD COLUMN is_published BOOLEAN NOT NULL DEFAULT TRUE`,
 		`ALTER TABLE study_resources ADD COLUMN duration_seconds INT NOT NULL DEFAULT 0`,
 		`ALTER TABLE study_resources ADD COLUMN views INT NOT NULL DEFAULT 0`,
+		`ALTER TABLE study_resources ADD COLUMN rating_avg REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE study_resources ADD COLUMN rating_count INT NOT NULL DEFAULT 0`,
 		`ALTER TABLE study_resources ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'`,
 		`ALTER TABLE study_resources ADD COLUMN reviewed_by INTEGER`,
 		`ALTER TABLE study_resources ADD COLUMN reviewed_at DATETIME`,

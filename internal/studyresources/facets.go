@@ -3,6 +3,7 @@ package studyresources
 import (
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,6 +141,8 @@ type FacetFilters struct {
 	Durations []string
 	// WithinDays keeps rows created in the last N days; 0 means any time.
 	WithinDays int
+	// MinRating keeps rows rated at least this many stars (0 = any).
+	MinRating float64
 	// Sort is one of the Sort* constants.
 	Sort string
 }
@@ -152,6 +155,7 @@ const (
 	SortSubject    = "subject"
 	SortShortest   = "shortest"
 	SortRecentEdit = "updated"
+	SortRating     = "rating"
 )
 
 // fileTypeExtensions maps the filter's file-type names to stored extensions.
@@ -172,6 +176,9 @@ func FacetFiltersFromQuery(c *gin.Context) FacetFilters {
 		Difficulties: list("difficulty"), AcademicYears: list("academic_year"),
 		Years: list("year"), FileTypes: list("ftype"), Durations: list("duration"),
 		Sort: c.Query("sort"),
+	}
+	if v, err := strconv.ParseFloat(c.Query("min_rating"), 64); err == nil && v > 0 && v <= 5 {
+		f.MinRating = v
 	}
 	switch c.Query("date") {
 	case "week":
@@ -241,6 +248,9 @@ func applyFacetFilters(q *gorm.DB, f FacetFilters) *gorm.DB {
 			q = q.Where("(" + strings.Join(clauses, " OR ") + ")")
 		}
 	}
+	if f.MinRating > 0 {
+		q = q.Where("rating_avg >= ? AND rating_count > 0", f.MinRating)
+	}
 	if f.WithinDays > 0 {
 		q = q.Where("created_at >= ?", time.Now().AddDate(0, 0, -f.WithinDays))
 	}
@@ -253,6 +263,8 @@ func facetOrder(sortName string) string {
 	switch sortName {
 	case SortPopular:
 		return "(downloads + views) DESC, created_at DESC, id DESC"
+	case SortRating:
+		return "rating_avg DESC, rating_count DESC, created_at DESC, id DESC"
 	case SortPages:
 		return "pages DESC, created_at DESC, id DESC"
 	case SortExamYear:
