@@ -2,6 +2,7 @@ package forum
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -55,7 +56,7 @@ func testDBForum(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)
 	}
-	if err := db.AutoMigrate(&ForumCommunity{}, &ForumPost{}, &ForumComment{}, &ForumReport{}, &ForumNotInterested{}); err != nil {
+	if err := db.AutoMigrate(&ForumCommunity{}, &ForumPost{}, &ForumComment{}, &ForumReport{}, &ForumNotInterested{}, &ForumVote{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 	return db
@@ -126,6 +127,9 @@ func TestCommentOnPostNotifiesPostAuthor(t *testing.T) {
 	if notif.Last.Data["name"] != "Bob Reply" || notif.Last.Data["post_id"] != post.ID {
 		t.Fatalf("data wrong: %+v", notif.Last.Data)
 	}
+	if notif.Last.Data["target"] != "post" {
+		t.Fatalf("target = %v, want post", notif.Last.Data["target"])
+	}
 	assertTemplates(t, *notif.Last)
 }
 
@@ -153,7 +157,78 @@ func TestReplyToCommentNotifiesParentAuthor(t *testing.T) {
 	if len(notif.Last.Recipients) != 1 || notif.Last.Recipients[0] != (notification.Ref{Type: "user", ID: 3}) {
 		t.Fatalf("recipients wrong: %+v", notif.Last.Recipients)
 	}
+	if notif.Last.Data["target"] != "comment" {
+		t.Fatalf("target = %v, want comment", notif.Last.Data["target"])
+	}
 	assertTemplates(t, *notif.Last)
+}
+
+func TestLikePostNotifiesAuthor(t *testing.T) {
+	db := testDBForum(t)
+	seedUsers(t, db)
+	notif := &captureNotifier{}
+	svc := NewService(NewRepository(db), notif)
+	post := ForumPost{UserID: 1, Title: "T", Content: "C", Category: "General"}
+	if err := db.Create(&post).Error; err != nil {
+		t.Fatalf("seed post: %v", err)
+	}
+
+	if _, err := svc.LikeForumPost(post.ID, 2); err != nil {
+		t.Fatalf("like: %v", err)
+	}
+
+	if notif.Last == nil || notif.Last.EventKey != notification.EventSocialForumLike {
+		t.Fatalf("expected %s, got %+v", notification.EventSocialForumLike, notif.Last)
+	}
+	if len(notif.Last.Recipients) != 1 || notif.Last.Recipients[0] != (notification.Ref{Type: "user", ID: 1}) {
+		t.Fatalf("recipients wrong: %+v", notif.Last.Recipients)
+	}
+	if notif.Last.AggregateKey != fmt.Sprintf("forum_like:%d", post.ID) {
+		t.Fatalf("aggregate key = %q", notif.Last.AggregateKey)
+	}
+	if notif.Last.Data["name"] != "Bob Reply" {
+		t.Fatalf("name = %v", notif.Last.Data["name"])
+	}
+	assertTemplates(t, *notif.Last)
+}
+
+func TestSelfLikeNoNotification(t *testing.T) {
+	db := testDBForum(t)
+	seedUsers(t, db)
+	notif := &captureNotifier{}
+	svc := NewService(NewRepository(db), notif)
+	post := ForumPost{UserID: 1, Title: "T", Content: "C", Category: "General"}
+	if err := db.Create(&post).Error; err != nil {
+		t.Fatalf("seed post: %v", err)
+	}
+
+	if _, err := svc.LikeForumPost(post.ID, 1); err != nil {
+		t.Fatalf("self like: %v", err)
+	}
+	if len(notif.Calls) != 0 {
+		t.Fatalf("expected no emissions, got %+v", notif.Calls)
+	}
+}
+
+func TestUnlikeDoesNotNotify(t *testing.T) {
+	db := testDBForum(t)
+	seedUsers(t, db)
+	notif := &captureNotifier{}
+	svc := NewService(NewRepository(db), notif)
+	post := ForumPost{UserID: 1, Title: "T", Content: "C", Category: "General"}
+	if err := db.Create(&post).Error; err != nil {
+		t.Fatalf("seed post: %v", err)
+	}
+	if err := db.Create(&ForumVote{PostID: post.ID, UserID: 2, Vote: 1}).Error; err != nil {
+		t.Fatalf("seed vote: %v", err)
+	}
+
+	if _, err := svc.LikeForumPost(post.ID, 2); err != nil {
+		t.Fatalf("unlike: %v", err)
+	}
+	if len(notif.Calls) != 0 {
+		t.Fatalf("expected no emissions on unlike, got %+v", notif.Calls)
+	}
 }
 
 func TestSelfCommentNoNotification(t *testing.T) {

@@ -30,7 +30,7 @@ var p2Keys = []string{
 	"account.deletion_scheduled", "account.deletion_cancelled", "account.totp_changed",
 	"scholarship.deadline_reminder", "scholarship.exam_reminder",
 	"counselling.session_cancelled",
-	"social.new_follower", "social.review_received", "social.forum_reply",
+	"social.new_follower", "social.review_received", "social.forum_reply", "social.forum_like",
 	"social.invite_accepted", "social.review_moderated", "social.forum_moderated",
 	"message.offline_fallback",
 	"jobs.application_received", "jobs.status_changed",

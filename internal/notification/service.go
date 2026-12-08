@@ -14,6 +14,7 @@ import (
 	"github.com/hibiken/asynq"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"studsphere/backend/internal/emailqueue"
 )
 
@@ -31,6 +32,11 @@ type NotifyRequest struct {
 	OccurrenceKey string
 	DedupeKey     string
 	CorrelationID string
+	// AggregateKey merges repeated events about the same object into one inbox
+	// row per recipient per UTC day. Data["name"] is accumulated into the row's
+	// names/count/summary fields and the event templates are re-rendered, so a
+	// single row can read "A, B and 3 more liked your post."
+	AggregateKey string
 }
 
 // Notifier is what business modules consume (constructor-injected).
@@ -195,6 +201,12 @@ func (s *Service) NotifyTx(ctx context.Context, tx *gorm.DB, req NotifyRequest) 
 		if def.Transactional {
 			continue // Transactional events handled by their own email paths; notification deliveries only for inbox-bearing events.
 		}
+		if req.AggregateKey != "" {
+			if err := s.notifyAggregated(tx, def, req, rec, now); err != nil {
+				return err
+			}
+			continue
+		}
 		if req.DedupeKey != "" {
 			leaseID, nid, inserted, err := s.repo.AcquireLease(tx, rec.Type, rec.ID, req.DedupeKey, def.DedupeWinOr(24*time.Hour))
 			if err != nil {
@@ -259,6 +271,188 @@ func (s *Service) NotifyTx(ctx context.Context, tx *gorm.DB, req NotifyRequest) 
 		Payload:       datatypes.JSON(payload),
 		OccurrenceKey: req.OccurrenceKey,
 	})
+}
+
+// aggregateMaxNames caps how many actor names are kept in a grouped row's
+// Data. The total count is tracked separately, so the summary stays correct
+// once the cap is reached.
+const aggregateMaxNames = 5
+
+// aggregateOccurrenceKey buckets a group by UTC day: the occurrence key backs
+// a unique index, so one row exists per recipient per aggregate per day, and
+// yesterday's row is never resurrected by a new like.
+func aggregateOccurrenceKey(key string, now time.Time) string {
+	k := fmt.Sprintf("agg:%s:%s", key, now.UTC().Format("20060102"))
+	if len(k) > 200 {
+		k = k[:200]
+	}
+	return k
+}
+
+// summarizeAggregate renders "A", "A and B", or "A, B and N more".
+func summarizeAggregate(names []string, total int) string {
+	if total <= 0 || len(names) == 0 || names[0] == "" {
+		return "Someone"
+	}
+	first := names[0]
+	if total == 1 {
+		return first
+	}
+	if total == 2 && len(names) >= 2 {
+		return first + " and " + names[1]
+	}
+	label, shown := first, 1
+	if len(names) >= 2 {
+		label = first + ", " + names[1]
+		shown = 2
+	}
+	return fmt.Sprintf("%s and %d more", label, total-shown)
+}
+
+func aggregateNames(data map[string]any) []string {
+	switch v := data["names"].(type) {
+	case []string:
+		return append([]string(nil), v...)
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, n := range v {
+			if s, ok := n.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func aggregateCount(data map[string]any) int {
+	switch v := data["count"].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	}
+	return 0
+}
+
+func aggregateActorName(req NotifyRequest) string {
+	if name, ok := req.Data["name"].(string); ok {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			return trimmed
+		}
+	}
+	if req.Actor != nil {
+		return fmt.Sprintf("User %d", req.Actor.ID)
+	}
+	return "Someone"
+}
+
+// notifyAggregated writes or updates the single inbox row for an aggregate.
+// The unique occurrence key makes the create path idempotent under concurrent
+// likes: the loser of the race merges into the winner's row.
+func (s *Service) notifyAggregated(tx *gorm.DB, def EventDef, req NotifyRequest, rec Ref, now time.Time) error {
+	occurrenceKey := aggregateOccurrenceKey(req.AggregateKey, now)
+	existing, err := s.repo.FindByOccurrenceKey(tx, rec.Type, rec.ID, occurrenceKey)
+	if err != nil {
+		return fmt.Errorf("notification: find aggregate: %w", err)
+	}
+	if existing != nil {
+		if existing.ArchivedAt != nil {
+			return nil // archived groups stay archived; a new day starts a new row
+		}
+		return s.mergeAggregate(tx, def, req, existing, now)
+	}
+
+	name := aggregateActorName(req)
+	data := make(map[string]any, len(req.Data)+3)
+	for k, v := range req.Data {
+		data[k] = v
+	}
+	data["names"] = []string{name}
+	data["count"] = 1
+	data["summary"] = summarizeAggregate([]string{name}, 1)
+	req.Data = data
+
+	row, err := s.buildRow(def, req, rec, now)
+	if err != nil {
+		return err
+	}
+	row.OccurrenceKey = occurrenceKey
+	if raw, err := json.Marshal(data); err == nil {
+		row.Data = datatypes.JSON(raw)
+	}
+	if err := s.repo.InsertNotifications(tx, []AccountNotification{*row}); err != nil {
+		if !isUniqueViolation(err) {
+			return err
+		}
+		again, findErr := s.repo.FindByOccurrenceKey(tx, rec.Type, rec.ID, occurrenceKey)
+		if findErr != nil || again == nil {
+			return nil
+		}
+		return s.mergeAggregate(tx, def, req, again, now)
+	}
+	return s.createDelivery(tx, def, req, rec, &row.ID)
+}
+
+// mergeAggregate appends the new actor to an existing grouped row and
+// re-renders its title/body. The row lock serialises concurrent likes.
+func (s *Service) mergeAggregate(tx *gorm.DB, def EventDef, req NotifyRequest, target *AccountNotification, now time.Time) error {
+	var row AccountNotification
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", target.ID).First(&row).Error; err != nil {
+		return fmt.Errorf("notification: lock aggregate: %w", err)
+	}
+
+	data := map[string]any{}
+	if len(row.Data) > 0 {
+		_ = json.Unmarshal(row.Data, &data)
+	}
+	names := aggregateNames(data)
+	count := aggregateCount(data)
+	name := aggregateActorName(req)
+	duplicate := false
+	for _, n := range names {
+		if n == name {
+			duplicate = true
+			break
+		}
+	}
+	if !duplicate {
+		count++
+		if len(names) < aggregateMaxNames {
+			names = append(names, name)
+		}
+	}
+	if count == 0 {
+		count = 1
+	}
+	for k, v := range req.Data {
+		if k == "name" {
+			continue
+		}
+		data[k] = v
+	}
+	data["names"] = names
+	data["count"] = count
+	data["summary"] = summarizeAggregate(names, count)
+
+	title, err := ResolveTemplate(def.TitleTpl, data)
+	if err != nil || title == "" {
+		title = humanizeKey(def.Key)
+	}
+	body, err := ResolveTemplate(def.BodyTpl, data)
+	if err != nil {
+		body = title
+	}
+	updates := map[string]any{
+		"title": title, "body": body, "updated_at": now, "read_at": nil,
+	}
+	if raw, err := json.Marshal(data); err == nil {
+		updates["data"] = datatypes.JSON(raw)
+	}
+	return tx.Model(&AccountNotification{}).Where("id = ?", row.ID).Updates(updates).Error
 }
 
 // createDelivery creates a pending or skipped email delivery row for the

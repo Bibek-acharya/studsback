@@ -31,6 +31,51 @@ func TestNotifyTxWritesInboxAndOutboxAtomically(t *testing.T) {
 	}
 }
 
+func TestNotifyAggregatesRepeatedEvents(t *testing.T) {
+	db := testDB(t)
+	svc := NewService(db)
+	base := NotifyRequest{
+		EventKey:     EventSocialForumLike,
+		Recipients:   []Ref{{Type: "user", ID: 77}},
+		AggregateKey: "forum_like:9",
+	}
+
+	like := func(name string) {
+		t.Helper()
+		req := base
+		req.Data = map[string]any{"name": name, "summary": name, "post_id": 9}
+		if err := svc.Notify(context.Background(), req); err != nil {
+			t.Fatalf("notify %s: %v", name, err)
+		}
+	}
+
+	like("Alice")
+	like("Bob")
+	like("Carol")
+
+	var rows []AccountNotification
+	if err := db.Where("account_type = 'user' AND account_id = 77").Find(&rows).Error; err != nil {
+		t.Fatalf("load rows: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1 grouped row", len(rows))
+	}
+	if rows[0].Body != "Alice, Bob and 1 more liked your post." {
+		t.Fatalf("body = %q", rows[0].Body)
+	}
+	if rows[0].ReadAt != nil {
+		t.Fatal("a new like must make the grouped row unread")
+	}
+
+	// Liking twice by the same person must not inflate the count.
+	like("Alice")
+	rows = nil
+	db.Where("account_type = 'user' AND account_id = 77").Find(&rows)
+	if rows[0].Body != "Alice, Bob and 1 more liked your post." {
+		t.Fatalf("duplicate liker changed body: %q", rows[0].Body)
+	}
+}
+
 func TestNotifyUnknownKeyReturnsError(t *testing.T) {
 	db := testDB(t)
 	svc := NewService(db)

@@ -145,6 +145,22 @@ func (h *Handler) GetForumPosts(c *gin.Context) {
 	})
 }
 
+func (h *Handler) GetForumPost(c *gin.Context) {
+	id, err := ParseUint(c.Param("id"))
+	if err != nil || id == 0 {
+		response.Error(c, 400, "invalid post id")
+		return
+	}
+
+	post, err := h.service.GetForumPostByID(uint(id), getUserID(c))
+	if err != nil {
+		response.Error(c, 404, err.Error())
+		return
+	}
+
+	response.Success(c, 200, "Post retrieved successfully", post)
+}
+
 func (h *Handler) GetTrendingForumPosts(c *gin.Context) {
 	posts, err := h.service.GetTrendingForumPosts()
 	if err != nil {

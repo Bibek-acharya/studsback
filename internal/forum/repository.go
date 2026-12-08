@@ -113,6 +113,14 @@ func (r *Repository) GetAllPosts(category, communityID string, currentUserID uin
 	return posts, total, err
 }
 
+func (r *Repository) GetUserByID(id uint) (*User, error) {
+	var user User
+	if err := r.db.Table("users").First(&user, id).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
 func (r *Repository) GetPostByID(id uint) (*ForumPost, error) {
 	var post ForumPost
 	err := r.db.Preload("User").Preload("Community").First(&post, id).Error

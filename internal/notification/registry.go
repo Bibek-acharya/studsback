@@ -70,6 +70,7 @@ const (
 	EventSocialNewFollower             = "social.new_follower"
 	EventSocialReviewReceived          = "social.review_received"
 	EventSocialForumReply              = "social.forum_reply"
+	EventSocialForumLike               = "social.forum_like"
 	EventSocialInviteAccepted          = "social.invite_accepted"
 	EventSocialReviewModerated         = "social.review_moderated"
 	EventSocialForumModerated          = "social.forum_moderated"
@@ -211,7 +212,8 @@ var Registry = map[string]EventDef{
 	EventCounsellingSessionCancelled: ev(EventCounsellingSessionCancelled, "counselling", PriorityCritical, "Session Cancelled", "The session on {{.when}} was cancelled by the institution.", "/user/counselling", RecipientExplicit, true, ""),
 	EventSocialNewFollower:           ev(EventSocialNewFollower, "social", PriorityLow, "New Follower", "{{.name}} started following you.", "/followers", RecipientExplicit, false, ""),
 	EventSocialReviewReceived:        ev(EventSocialReviewReceived, "social", PriorityNormal, "New Review", "{{.name}} left{{if index . \"rating\"}} a {{.rating}}-star{{end}} review.", "/reviews", RecipientExplicit, false, ""),
-	EventSocialForumReply:            ev(EventSocialForumReply, "social", PriorityNormal, "New Reply", "{{.name}} replied to your post.", "/campus-forum/post/{{.post_id}}", RecipientExplicit, false, ""),
+	EventSocialForumReply:            ev(EventSocialForumReply, "social", PriorityNormal, "New Reply", "{{.name}} replied to your {{.target}}.", "/campus-forum?post={{.post_id}}", RecipientExplicit, false, ""),
+	EventSocialForumLike:             ev(EventSocialForumLike, "social", PriorityLow, "New Like", "{{.summary}} liked your post.", "/campus-forum?post={{.post_id}}", RecipientExplicit, false, ""),
 	EventSocialInviteAccepted:        ev(EventSocialInviteAccepted, "social", PriorityLow, "Invite Accepted", "{{.name}} {{.response}} your calendar invite.", "/user/calendar", RecipientExplicit, false, ""),
 	EventSocialReviewModerated:       ev(EventSocialReviewModerated, "social", PriorityNormal, "Review Removed", "Your review was removed by a moderator.", "", RecipientExplicit, true, ""),
 	EventSocialForumModerated:        ev(EventSocialForumModerated, "social", PriorityNormal, "Content Removed", "Your forum content was removed by a moderator.", "/campus-forum", RecipientExplicit, true, ""),
@@ -478,7 +480,7 @@ func ValidateRegistry() error {
 		EventAccountNewDeviceLogin, EventAccountSuspended, EventAccountReinstated,
 		EventAccountDeletionScheduled, EventAccountDeletionCancelled, EventAccountTotpChanged,
 		EventScholarshipDeadlineReminder, EventScholarshipExamReminder, EventCounsellingSessionCancelled,
-		EventSocialNewFollower, EventSocialReviewReceived, EventSocialForumReply,
+		EventSocialNewFollower, EventSocialReviewReceived, EventSocialForumReply, EventSocialForumLike,
 		EventSocialInviteAccepted, EventSocialReviewModerated, EventSocialForumModerated,
 		EventMessageOfflineFallback, EventJobsApplicationReceived, EventJobsStatusChanged,
 		EventProjectshikshaStatusChanged, EventPaymentSubscriptionRecorded, EventContentSaved,

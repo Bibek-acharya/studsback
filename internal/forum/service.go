@@ -299,6 +299,49 @@ func (s *Service) GetForumPosts(category, communityID string, currentUserID uint
 	return responses, hasMore, nil
 }
 
+// GetForumPostByID returns one post with the caller's vote/save/poll state so
+// a notification deep link can render it exactly like a feed card.
+func (s *Service) GetForumPostByID(postID uint, currentUserID uint) (*PostResponse, error) {
+	post, err := s.repo.GetPostByID(postID)
+	if err != nil {
+		return nil, errors.New("post not found")
+	}
+
+	if currentUserID != 0 {
+		if vote, err := s.repo.FindVote(postID, currentUserID); err == nil {
+			post.IsLiked = vote.Vote == 1
+			post.IsDisliked = vote.Vote == -1
+		}
+		if _, err := s.repo.FindSave(postID, currentUserID); err == nil {
+			post.IsSaved = true
+		}
+	}
+
+	if post.IsPoll {
+		if allVotes, err := s.repo.GetAllPollVotesByPostID(postID); err == nil {
+			results := make(map[int]int)
+			total := 0
+			for _, v := range allVotes {
+				results[v.OptionIdx]++
+				total++
+			}
+			post.PollResults = results
+			post.TotalVotes = total
+		}
+		if currentUserID != 0 {
+			if v, err := s.repo.GetPollVoteByPostAndUser(postID, currentUserID); err == nil {
+				opt := v.OptionIdx
+				post.VotedOption = &opt
+			}
+		}
+	}
+
+	s.setSinglePostMemberStatus(post, currentUserID)
+
+	resp := mapPostToResponse(*post)
+	return &resp, nil
+}
+
 func (s *Service) GetTrendingForumPosts() ([]TrendingPostResponse, error) {
 	posts, err := s.repo.GetTrendingPosts(5)
 	if err != nil {
@@ -518,6 +561,7 @@ func (s *Service) LikeForumPost(postID uint, userID uint) (*PostResponse, error)
 	}
 
 	existingVote, err := s.repo.FindVote(postID, userID)
+	likeAdded := false
 
 	if err == nil {
 		if existingVote.Vote == 1 {
@@ -535,6 +579,7 @@ func (s *Service) LikeForumPost(postID uint, userID uint) (*PostResponse, error)
 			}
 			post.IsLiked = true
 			post.IsDisliked = false
+			likeAdded = true
 		}
 	} else {
 		vote := &ForumVote{
@@ -545,12 +590,41 @@ func (s *Service) LikeForumPost(postID uint, userID uint) (*PostResponse, error)
 		s.repo.CreateVote(vote)
 		post.Upvotes++
 		post.IsLiked = true
+		likeAdded = true
 	}
 
 	s.repo.UpdatePostVotes(postID, post.Upvotes, post.Downvotes)
 
+	if likeAdded && post.UserID != userID {
+		s.notifyPostLike(post, userID)
+	}
+
 	resp := mapPostToResponse(*post)
 	return &resp, nil
+}
+
+// notifyPostLike emits one grouped "liked your post" notification. The
+// notification service merges likes for the same post into a single inbox row
+// so the recipient sees "A, B and N more liked your post."
+func (s *Service) notifyPostLike(post *ForumPost, likerID uint) {
+	name := ""
+	if liker, err := s.repo.GetUserByID(likerID); err == nil {
+		name = strings.TrimSpace(liker.FirstName + " " + liker.LastName)
+	}
+	if name == "" {
+		name = "Someone"
+	}
+	_ = s.notifier.Notify(context.Background(), notification.NotifyRequest{
+		EventKey:     notification.EventSocialForumLike,
+		Recipients:   []notification.Ref{{Type: "user", ID: post.UserID}},
+		AggregateKey: fmt.Sprintf("forum_like:%d", post.ID),
+		Data: map[string]any{
+			"name":         name,
+			"summary":      name, // re-rendered by the notification service as likes accumulate
+			"post_id":      post.ID,
+			"community_id": post.CommunityID,
+		},
+	})
 }
 
 func (s *Service) DislikeForumPost(postID uint, userID uint) (*PostResponse, error) {
@@ -643,7 +717,9 @@ func (s *Service) CreateForumComment(postID uint, userID uint, req CreateComment
 	// Notify the post author (top-level comment) or the parent-comment author
 	// (reply). A self-comment or self-reply never notifies.
 	recipientID := uint(0)
+	target := "post"
 	if req.ParentID != nil {
+		target = "comment"
 		if parent, err := s.repo.GetCommentByID(*req.ParentID); err == nil {
 			recipientID = parent.UserID
 		}
@@ -661,6 +737,7 @@ func (s *Service) CreateForumComment(postID uint, userID uint, req CreateComment
 			Data: map[string]any{
 				"name":    replyName,
 				"post_id": postID,
+				"target":  target,
 			},
 		})
 	}
