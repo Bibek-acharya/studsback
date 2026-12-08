@@ -341,7 +341,9 @@ func (s *Service) SubmitTest(id, userID uint, answers []AnswerInput) (*SubmitRes
 		results = append(results, QuestionResultDTO{
 			QuestionID:       question.ID,
 			SelectedOptionID: answer.OptionID,
+			CorrectOptionID:  question.CorrectOptionID,
 			IsCorrect:        isCorrect,
+			Explanation:      question.Explanation,
 		})
 	}
 

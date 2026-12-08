@@ -1001,8 +1001,17 @@ func TestSubmitHandlerGradesOverHTTP(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"score":1`) {
 		t.Errorf("expected a score of 1:\n%s", w.Body.String())
 	}
-	if strings.Contains(w.Body.String(), "correct_option_id") {
-		t.Errorf("submit response leaked the answer key:\n%s", w.Body.String())
+	// The submit response is the review screen's data: after grading, it tells
+	// the student which option was right and why. This is the one place the key
+	// is disclosed, and only to the signed-in submitter of a graded attempt.
+	if !strings.Contains(w.Body.String(), `"correct_option_id":`+itoa(dto.Questions[0].CorrectOptionID)) {
+		t.Errorf("submit response lost the correct option:\n%s", w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"selected_option_id":`+itoa(dto.Questions[0].CorrectOptionID)) {
+		t.Errorf("submit response lost the student's own answer:\n%s", w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"explanation":"Basic arithmetic"`) {
+		t.Errorf("submit response lost the explanation:\n%s", w.Body.String())
 	}
 
 	// The attempt result route is owner scoped and works for the owner.

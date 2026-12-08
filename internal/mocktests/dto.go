@@ -146,12 +146,19 @@ type PublicMockOptionDTO struct {
 
 // ---------------------------------------------------------------- submit DTOs
 
-// QuestionResultDTO reports the server's verdict for one answered question. It
-// exposes correctness, never the correct option itself.
+// QuestionResultDTO reports the server's verdict for one answered question.
+//
+// It carries the correct option and the explanation because this is the
+// AFTER-GRADING response, which the review screen renders as "your answer vs
+// the right one, and why". The public paper graph (PublicMockTestDetailDTO)
+// still has no key of any kind: a student learns the answer only by submitting
+// an attempt, and only for the questions they answered in it.
 type QuestionResultDTO struct {
-	QuestionID       uint `json:"question_id"`
-	SelectedOptionID uint `json:"selected_option_id"`
-	IsCorrect        bool `json:"is_correct"`
+	QuestionID       uint   `json:"question_id"`
+	SelectedOptionID uint   `json:"selected_option_id"`
+	CorrectOptionID  uint   `json:"correct_option_id"`
+	IsCorrect        bool   `json:"is_correct"`
+	Explanation      string `json:"explanation"`
 }
 
 type SubmitResultDTO struct {
