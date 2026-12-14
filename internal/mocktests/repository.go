@@ -2,6 +2,7 @@ package mocktests
 
 import (
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -306,4 +307,74 @@ func (r *Repository) FindAttemptByID(id uint) (*MockAttempt, error) {
 		return nil, err
 	}
 	return &attempt, nil
+}
+
+// ProgressSummary is a student's mock-test record, reduced to what the
+// dashboard shows.
+type ProgressSummary struct {
+	Taken          int
+	AveragePercent int
+	Last           *ProgressAttempt
+}
+
+// ProgressAttempt is one graded run with its test's title.
+type ProgressAttempt struct {
+	AttemptID uint
+	TestID    uint
+	Title     string
+	Score     int
+	Total     int
+	Percent   int
+	At        time.Time
+}
+
+func percentOf(score, total int) int {
+	if total <= 0 {
+		return 0
+	}
+	return int(float64(score)*100/float64(total) + 0.5)
+}
+
+// ProgressForUser summarises every attempt the student has made. The average is
+// the mean of per-attempt percentages, so a long paper does not outweigh a
+// short one. Attempts whose test was deleted still count; the title falls back
+// to a generic label.
+func (r *Repository) ProgressForUser(userID uint) (*ProgressSummary, error) {
+	var rows []struct {
+		ID         uint
+		MockTestID uint
+		Score      int
+		Total      int
+		CreatedAt  time.Time
+		Title      string
+	}
+	err := r.db.Table("mock_attempts AS a").
+		Select("a.id, a.mock_test_id, a.score, a.total_questions AS total, a.created_at, COALESCE(t.title, '') AS title").
+		Joins("LEFT JOIN mock_tests t ON t.id = a.mock_test_id AND t.deleted_at IS NULL").
+		Where("a.user_id = ?", userID).
+		Order("a.created_at DESC, a.id DESC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := &ProgressSummary{Taken: len(rows)}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	sum := 0
+	for _, row := range rows {
+		sum += percentOf(row.Score, row.Total)
+	}
+	out.AveragePercent = (sum + len(rows)/2) / len(rows)
+	first := rows[0]
+	title := first.Title
+	if title == "" {
+		title = "Mock test"
+	}
+	out.Last = &ProgressAttempt{
+		AttemptID: first.ID, TestID: first.MockTestID, Title: title,
+		Score: first.Score, Total: first.Total,
+		Percent: percentOf(first.Score, first.Total), At: first.CreatedAt,
+	}
+	return out, nil
 }

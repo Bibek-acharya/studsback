@@ -112,6 +112,9 @@ func TestMockTestRouteSurfaceIsExactlyThis(t *testing.T) {
 		// Owner-scoped attempt results. An attempt only exists if the owner was
 		// already served the paper, so this cannot be a way in.
 		"GET /api/v1/mock-tests/:id/attempts/:attempt_id",
+		// The student's own attempt count and averages. Aggregates only: no
+		// question, option or answer key is in the payload.
+		"GET /api/v1/user/mock-test-progress",
 		// Grading. Not the gate; it asks the gate whether the student HOLDS
 		// the paper, so the answer key cannot be enumerated through it.
 		"POST /api/v1/mock-tests/:id/submit",

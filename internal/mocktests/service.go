@@ -629,3 +629,38 @@ func formatTime(t time.Time) string {
 	}
 	return t.UTC().Format(time.RFC3339)
 }
+
+// ProgressDTO is the student's own mock-test record for the dashboard.
+type ProgressDTO struct {
+	Taken          int                 `json:"taken"`
+	AveragePercent int                 `json:"average_percent"`
+	Last           *ProgressAttemptDTO `json:"last"`
+}
+
+// ProgressAttemptDTO is the most recent graded run.
+type ProgressAttemptDTO struct {
+	AttemptID uint      `json:"attempt_id"`
+	TestID    uint      `json:"test_id"`
+	Title     string    `json:"title"`
+	Score     int       `json:"score"`
+	Total     int       `json:"total_questions"`
+	Percent   int       `json:"percent"`
+	At        time.Time `json:"at"`
+}
+
+// GetProgress returns the signed-in student's attempt summary.
+func (s *Service) GetProgress(userID uint) (*ProgressDTO, error) {
+	summary, err := s.repo.ProgressForUser(userID)
+	if err != nil {
+		return nil, err
+	}
+	out := &ProgressDTO{Taken: summary.Taken, AveragePercent: summary.AveragePercent}
+	if summary.Last != nil {
+		l := summary.Last
+		out.Last = &ProgressAttemptDTO{
+			AttemptID: l.AttemptID, TestID: l.TestID, Title: l.Title,
+			Score: l.Score, Total: l.Total, Percent: l.Percent, At: l.At,
+		}
+	}
+	return out, nil
+}

@@ -394,3 +394,20 @@ func statusForError(err error) int {
 		return http.StatusBadRequest
 	}
 }
+
+// GetProgress handles GET /api/v1/user/mock-test-progress: the student's own
+// attempt count, average and latest run. It lives under /user rather than
+// /mock-tests because gin cannot register a static segment next to /:id.
+func (h *Handler) GetProgress(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	progress, err := h.service.GetProgress(userID)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch mock test progress")
+		return
+	}
+	response.Success(c, http.StatusOK, "Mock test progress fetched successfully", progress)
+}

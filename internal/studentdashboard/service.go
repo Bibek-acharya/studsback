@@ -305,11 +305,18 @@ func (s *Service) GetDashboardStats(userID uint) (*DashboardStats, error) {
 		return nil, err
 	}
 
+	savedResources, err := s.repo.CountBookmarksByType(userID, "study-resource")
+	if err != nil {
+		return nil, err
+	}
+
 	profileCompletion := 0
+	steps := []ProfileStep{}
 	user, err := s.repo.GetUserByID(userID)
 	if err == nil && user != nil {
 		educationCount, _ := s.repo.CountEducationEntries(userID)
 		profileCompletion = computeProfileCompletion(user, educationCount)
+		steps = profileSteps(user, educationCount)
 	}
 
 	return &DashboardStats{
@@ -321,55 +328,43 @@ func (s *Service) GetDashboardStats(userID uint) (*DashboardStats, error) {
 		UnreadMessages:        int(unreadMessages),
 		UpcomingDeadlines:     int(upcomingDeadlines),
 		ProfileCompletion:     profileCompletion,
+		SavedResources:        int(savedResources),
+		ProfileSteps:          steps,
 	}, nil
 }
 
 func computeProfileCompletion(user *auth.User, educationCount int64) int {
+	steps := profileSteps(user, educationCount)
 	score := 0
-	totalChecks := 12
-
-	if user.FirstName != "" {
-		score++
+	for _, step := range steps {
+		if step.Done {
+			score++
+		}
 	}
-	if user.LastName != "" {
-		score++
-	}
-	if user.Phone != "" {
-		score++
-	}
-	if user.DateOfBirth != "" {
-		score++
-	}
-	if user.Gender != "" {
-		score++
-	}
-	if user.Nationality != "" {
-		score++
-	}
-	if user.Address != "" {
-		score++
-	}
-	if user.Bio != "" {
-		score++
-	}
-	if user.Preferences != nil && user.Preferences.OnboardingCompleted {
-		score++
-	}
-	if user.ImageURL != "" {
-		score++
-	}
-	if educationCount > 0 {
-		score++
-	}
-	if user.Email != "" {
-		score++
-	}
-
-	percent := (score * 100) / totalChecks
+	percent := (score * 100) / len(steps)
 	if percent > 100 {
 		percent = 100
 	}
 	return percent
+}
+
+// profileSteps is the single list of profile checks; the percentage and the
+// dashboard's "what is missing" list both read it, so they cannot drift.
+func profileSteps(user *auth.User, educationCount int64) []ProfileStep {
+	return []ProfileStep{
+		{"first_name", "Add your first name", user.FirstName != ""},
+		{"last_name", "Add your last name", user.LastName != ""},
+		{"phone", "Add a phone number", user.Phone != ""},
+		{"date_of_birth", "Add your date of birth", user.DateOfBirth != ""},
+		{"gender", "Choose your gender", user.Gender != ""},
+		{"nationality", "Add your nationality", user.Nationality != ""},
+		{"address", "Add your address", user.Address != ""},
+		{"bio", "Write a short bio", user.Bio != ""},
+		{"onboarding", "Finish onboarding", user.Preferences != nil && user.Preferences.OnboardingCompleted},
+		{"photo", "Upload a profile photo", user.ImageURL != ""},
+		{"education", "Add your education", educationCount > 0},
+		{"email", "Add your email", user.Email != ""},
+	}
 }
 
 // ProfileCompletion is the exported form of computeProfileCompletion, for

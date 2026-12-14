@@ -11,6 +11,18 @@ type DashboardStats struct {
 	UnreadMessages        int `json:"unread_messages"`
 	UpcomingDeadlines     int `json:"upcoming_deadlines"`
 	ProfileCompletion     int `json:"profile_completion"`
+	// SavedResources counts bookmarked study resources.
+	SavedResources int `json:"saved_resources"`
+	// ProfileSteps lists every profile check so the dashboard can point at
+	// what is still missing.
+	ProfileSteps []ProfileStep `json:"profile_steps"`
+}
+
+// ProfileStep is one check behind the profile completion percentage.
+type ProfileStep struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Done  bool   `json:"done"`
 }
 
 type RecentApplication struct {
