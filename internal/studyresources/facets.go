@@ -328,6 +328,52 @@ func (r *Repository) FacetOptions(resourceType string) (map[string][]FacetOption
 		}
 		out[column] = rows
 	}
+
+	base := func() *gorm.DB {
+		q := r.db.Model(&StudyResource{}).Where("is_published = ?", true)
+		if resourceType != "" {
+			if matches := r.resolveTypeFilter(resourceType); len(matches) > 0 {
+				q = q.Where("resource_type IN ?", matches)
+			}
+		}
+		return q
+	}
+
+	// File types are not a column: they are counted from the file name with the
+	// same extension rules the ftype filter applies, so a count and its filter
+	// always agree.
+	fileTypes := []FacetOption{}
+	for _, name := range []string{"PDF", "DOC", "PPT"} {
+		var clauses []string
+		var args []interface{}
+		for _, ext := range fileTypeExtensions[name] {
+			clauses = append(clauses, "LOWER(file_name) LIKE ?")
+			args = append(args, "%"+ext)
+		}
+		var n int64
+		if len(clauses) > 0 {
+			if err := base().Where("("+strings.Join(clauses, " OR ")+")", args...).Count(&n).Error; err != nil {
+				return nil, err
+			}
+		}
+		fileTypes = append(fileTypes, FacetOption{Value: name, Count: int(n)})
+	}
+	out["ftype"] = fileTypes
+
+	// Duration buckets, counted with the same ranges the duration filter uses.
+	durations := []FacetOption{}
+	for _, b := range []struct{ value, where string }{
+		{"under-60", "exam_minutes > 0 AND exam_minutes < 60"},
+		{"60-90", "exam_minutes BETWEEN 60 AND 90"},
+		{"over-90", "exam_minutes > 90"},
+	} {
+		var n int64
+		if err := base().Where(b.where).Count(&n).Error; err != nil {
+			return nil, err
+		}
+		durations = append(durations, FacetOption{Value: b.value, Count: int(n)})
+	}
+	out["duration"] = durations
 	return out, nil
 }
 

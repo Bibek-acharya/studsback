@@ -186,6 +186,21 @@ func (r *Repository) FacetOptions() (map[string][]FacetOption, error) {
 		}
 		out[column] = rows
 	}
+
+	// Duration buckets, counted with the same ranges the duration filter uses.
+	durations := []FacetOption{}
+	for _, b := range []struct{ value, where string }{
+		{"under-60", "duration_minutes > 0 AND duration_minutes < 60"},
+		{"60-90", "duration_minutes BETWEEN 60 AND 90"},
+		{"over-90", "duration_minutes > 90"},
+	} {
+		var n int64
+		if err := r.db.Model(&MockTest{}).Where("is_published = ?", true).Where(b.where).Count(&n).Error; err != nil {
+			return nil, err
+		}
+		durations = append(durations, FacetOption{Value: b.value, Count: int(n)})
+	}
+	out["duration"] = durations
 	return out, nil
 }
 
