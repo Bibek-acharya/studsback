@@ -826,6 +826,13 @@ type DashboardResponse struct {
 	ActiveEntrances int64 `json:"active_entrances"`
 	PendingBookings int64 `json:"pending_bookings"`
 	UnreadMessages  int64 `json:"unread_messages"`
+	// ActivePrograms, ActiveStudents and PendingApplications were read by the
+	// dashboard but never sent, so it showed a dash for them.
+	ActivePrograms      int64 `json:"active_programs"`
+	ActiveStudents      int64 `json:"active_students"`
+	PendingApplications int64 `json:"pending_applications"`
+	ProfileViewsWeek     int64 `json:"profile_views_week"`
+	ProfileViewsPrevWeek int64 `json:"profile_views_prev_week"`
 }
 
 type ProgramStat struct {

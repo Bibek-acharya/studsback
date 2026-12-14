@@ -295,6 +295,7 @@ func main() {
 		&institution.InstitutionQMS{},
 		&institution.AdmissionPage{},
 		&institution.InstitutionSettings{},
+		&institution.ProfileView{},
 		&review.Review{},
 		&review.ReviewHelpful{},
 		&review.ReviewReport{},

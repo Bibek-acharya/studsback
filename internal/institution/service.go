@@ -52,12 +52,39 @@ func (s *Service) GetDashboard(instID uint) (*DashboardResponse, error) {
 		return nil, err
 	}
 
+	activePrograms, err := s.repo.CountActivePrograms(instID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Application figures need the institution's college; without one they are
+	// zero rather than an error.
+	var activeStudents, pendingApplications int64
+	if college, cerr := s.repo.FindCollegeByUniversityID(instID); cerr == nil {
+		if activeStudents, err = s.repo.CountAdmissionsByStatus(college.ID, "approved", "confirmed", "enrolled"); err != nil {
+			return nil, err
+		}
+		if pendingApplications, err = s.repo.CountAdmissionsByStatus(college.ID, "pending", "under_review"); err != nil {
+			return nil, err
+		}
+	}
+
+	views, err := s.repo.ProfileViewTrend(instID, time.Now())
+	if err != nil {
+		return nil, err
+	}
+
 	return &DashboardResponse{
-		TotalPrograms:   totalPrograms,
-		TotalStudents:   totalStudents,
-		ActiveEntrances: activeEntrances,
-		PendingBookings: pendingBookings,
-		UnreadMessages:  unreadMessages,
+		ProfileViewsWeek:     views.ThisWeek,
+		ProfileViewsPrevWeek: views.LastWeek,
+		TotalPrograms:        totalPrograms,
+		TotalStudents:        totalStudents,
+		ActiveEntrances:      activeEntrances,
+		PendingBookings:      pendingBookings,
+		UnreadMessages:       unreadMessages,
+		ActivePrograms:       activePrograms,
+		ActiveStudents:       activeStudents,
+		PendingApplications:  pendingApplications,
 	}, nil
 }
 
@@ -2873,4 +2900,9 @@ func (s *Service) RejectCourseRequest(id, adminID uint, reason string) error {
 	}
 
 	return s.repo.UpdateCourseRequestStatus(id, "rejected", adminID, reason)
+}
+
+// RecordProfileView counts a visit to the institution's public profile.
+func (s *Service) RecordProfileView(instID uint, visitorHash string, at time.Time) error {
+	return s.repo.RecordProfileView(instID, visitorHash, at)
 }

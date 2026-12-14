@@ -63,6 +63,7 @@ func RegisterRoutes(r *gin.Engine, authMW, roleMW gin.HandlerFunc, h *Handler) {
 		institution.Use(roleMW)
 		{
 			institution.GET("/dashboard", h.GetDashboard)
+			institution.GET("/dashboard/overview", h.GetDashboardOverview)
 			institution.GET("/analytics", h.GetAnalytics)
 
 			institution.GET("/programs", h.GetPrograms)

@@ -32,6 +32,16 @@ func getInstID(c *gin.Context) uint {
 	return userID.(uint)
 }
 
+// GetDashboardOverview handles GET /api/v1/institution/dashboard/overview.
+func (h *Handler) GetDashboardOverview(c *gin.Context) {
+	data, err := h.service.GetOverview(getInstID(c))
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch dashboard overview")
+		return
+	}
+	response.Success(c, http.StatusOK, "Dashboard overview retrieved successfully", data)
+}
+
 func (h *Handler) GetDashboard(c *gin.Context) {
 	instID := getInstID(c)
 
@@ -1436,6 +1446,13 @@ func (h *Handler) GetPublicInstitution(c *gin.Context) {
 	if err != nil {
 		response.Error(c, http.StatusNotFound, "Institution not found")
 		return
+	}
+
+	// Count the view only once the profile was actually served, and never let
+	// a failure to record it break the page.
+	if ua := c.Request.UserAgent(); !IsLikelyBot(ua) {
+		now := time.Now()
+		_ = h.service.RecordProfileView(uint(id), VisitorHash(c.ClientIP(), ua, uint(id), now.Format("2006-01-02")), now)
 	}
 
 	response.Success(c, http.StatusOK, "Institution retrieved successfully", result)
