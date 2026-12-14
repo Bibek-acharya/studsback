@@ -71,6 +71,7 @@ func RegisterRoutes(r *gin.Engine, authMW, roleMW gin.HandlerFunc, h *Handler) {
 		superadmin.Use(authMW, superadminOnly())
 		{
 			superadmin.GET("/dashboard/stats", h.GetDashboardStats)
+			superadmin.GET("/dashboard/overview", h.GetDashboardOverview)
 			superadmin.GET("/users", h.ListAllUsers)
 			superadmin.GET("/users/:id/education", h.GetUserEducation)
 			superadmin.GET("/users/:id", h.GetUserDetail)

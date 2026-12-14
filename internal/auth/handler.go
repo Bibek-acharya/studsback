@@ -1684,6 +1684,16 @@ func (h *Handler) GetDashboardStats(c *gin.Context) {
 	response.Success(c, 200, "Dashboard stats retrieved successfully", stats)
 }
 
+// GetDashboardOverview handles GET /api/v1/superadmin/dashboard/overview.
+func (h *Handler) GetDashboardOverview(c *gin.Context) {
+	overview, err := h.service.GetDashboardOverview()
+	if err != nil {
+		response.Error(c, 500, "Failed to fetch dashboard overview")
+		return
+	}
+	response.Success(c, 200, "Dashboard overview retrieved successfully", overview)
+}
+
 func (h *Handler) ListAllUsers(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))

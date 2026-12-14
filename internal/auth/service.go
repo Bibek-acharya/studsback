@@ -1647,6 +1647,11 @@ func (s *Service) GetDashboardStats() (*SuperadminDashboardStats, error) {
 	return s.repo.CountDashboardStats()
 }
 
+// GetDashboardOverview returns the lists behind the superadmin landing.
+func (s *Service) GetDashboardOverview() (*DashboardOverview, error) {
+	return s.repo.DashboardOverview()
+}
+
 func (s *Service) ListAllUsers(search string, page, limit int) ([]User, int64, error) {
 	return s.repo.FindAllUsers(search, page, limit)
 }

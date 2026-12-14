@@ -2,6 +2,8 @@ package auth
 
 import (
 	"errors"
+	"sort"
+	"strings"
 	"time"
 
 	"studsphere/backend/internal/college"
@@ -474,4 +476,140 @@ func (r *Repository) FindProfileDocumentByID(docID, userID uint) (*ProfileDocume
 
 func (r *Repository) DeleteProfileDocument(docID, userID uint) error {
 	return r.db.Where("id = ? AND user_id = ?", docID, userID).Delete(&ProfileDocument{}).Error
+}
+
+// DashboardOverview gathers the superadmin landing's lists in one place. It
+// reads other modules' tables by name (as CountDashboardStats does) so auth does
+// not import them.
+func (r *Repository) DashboardOverview() (*DashboardOverview, error) {
+	out := &DashboardOverview{
+		StudentsByLevel:  []LevelCount{},
+		NewestStudents:   []NewStudent{},
+		PendingApprovals: []PendingApproval{},
+		RecentActivity:   []ActivityEntry{},
+	}
+
+	if r.db.Migrator().HasTable("study_resources") {
+		if err := r.db.Table("study_resources").
+			Where("approval_status = ? AND deleted_at IS NULL", "pending_review").
+			Count(&out.PendingResources).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	// A student's level is their most recent education entry.
+	const latestLevel = `COALESCE((SELECT e.level FROM education_entries e
+		WHERE e.user_id = users.id AND e.deleted_at IS NULL
+		ORDER BY e.id DESC LIMIT 1), '')`
+
+	var levelRows []LevelCount
+	if err := r.db.Table("users").
+		Select(latestLevel+" AS level, COUNT(*) AS count").
+		Where("role = ? AND deleted_at IS NULL", "student").
+		Group("level").Scan(&levelRows).Error; err != nil {
+		return nil, err
+	}
+	for i := range levelRows {
+		if levelRows[i].Level == "" {
+			levelRows[i].Level = "Not set"
+		}
+	}
+	sort.Slice(levelRows, func(i, j int) bool {
+		if levelRows[i].Count != levelRows[j].Count {
+			return levelRows[i].Count > levelRows[j].Count
+		}
+		return levelRows[i].Level < levelRows[j].Level
+	})
+	out.StudentsByLevel = append(out.StudentsByLevel, levelRows...)
+
+	var students []struct {
+		ID        uint
+		FirstName string
+		LastName  string
+		Email     string
+		Status    string
+		Level     string
+		CreatedAt time.Time
+	}
+	if err := r.db.Table("users").
+		Select("id, first_name, last_name, email, status, created_at, "+latestLevel+" AS level").
+		Where("role = ? AND deleted_at IS NULL", "student").
+		Order("created_at DESC, id DESC").Limit(6).Scan(&students).Error; err != nil {
+		return nil, err
+	}
+	for _, s := range students {
+		out.NewestStudents = append(out.NewestStudents, NewStudent{
+			ID: s.ID, Name: strings.TrimSpace(s.FirstName + " " + s.LastName), Email: s.Email,
+			Level: s.Level, Status: s.Status, CreatedAt: s.CreatedAt,
+		})
+	}
+
+	type named struct {
+		ID        uint
+		Name      string
+		Sub       string
+		CreatedAt time.Time
+	}
+	collect := func(kind, table, nameCol, subCol, where string, limit int) ([]PendingApproval, error) {
+		var rows []named
+		err := r.db.Table(table).
+			Select("id, " + nameCol + " AS name, " + subCol + " AS sub, created_at").
+			Where(where).Order("created_at DESC").Limit(limit).Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		list := make([]PendingApproval, 0, len(rows))
+		for _, row := range rows {
+			list = append(list, PendingApproval{Kind: kind, ID: row.ID, Title: row.Name, Sub: row.Sub, CreatedAt: row.CreatedAt})
+		}
+		return list, nil
+	}
+	inst, err := collect("institution", "institution_users", "institution_name", "email",
+		"status = 'pending' AND deleted_at IS NULL", 5)
+	if err != nil {
+		return nil, err
+	}
+	prov, err := collect("provider", "scholarship_provider_users", "provider_name", "email",
+		"status = 'pending' AND deleted_at IS NULL", 5)
+	if err != nil {
+		return nil, err
+	}
+	var res []PendingApproval
+	if r.db.Migrator().HasTable("study_resources") {
+		res, err = collect("resource", "study_resources", "title", "resource_type",
+			"approval_status = 'pending_review' AND deleted_at IS NULL", 5)
+		if err != nil {
+			return nil, err
+		}
+	}
+	pending := append(append(inst, prov...), res...)
+	sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt.After(pending[j].CreatedAt) })
+	if len(pending) > 6 {
+		pending = pending[:6]
+	}
+	out.PendingApprovals = append(out.PendingApprovals, pending...)
+
+	// Recent activity: the newest signups and submissions, merged by time.
+	var activity []ActivityEntry
+	for _, s := range students {
+		activity = append(activity, ActivityEntry{
+			Kind: "student", Title: "New student", CreatedAt: s.CreatedAt,
+			Detail: strings.TrimSpace(s.FirstName + " " + s.LastName),
+		})
+	}
+	for _, p := range inst {
+		activity = append(activity, ActivityEntry{Kind: "institution", Title: "Institution registered", Detail: p.Title, CreatedAt: p.CreatedAt})
+	}
+	for _, p := range prov {
+		activity = append(activity, ActivityEntry{Kind: "provider", Title: "Provider registered", Detail: p.Title, CreatedAt: p.CreatedAt})
+	}
+	for _, p := range res {
+		activity = append(activity, ActivityEntry{Kind: "resource", Title: "Resource submitted", Detail: p.Title, CreatedAt: p.CreatedAt})
+	}
+	sort.Slice(activity, func(i, j int) bool { return activity[i].CreatedAt.After(activity[j].CreatedAt) })
+	if len(activity) > 8 {
+		activity = activity[:8]
+	}
+	out.RecentActivity = append(out.RecentActivity, activity...)
+	return out, nil
 }

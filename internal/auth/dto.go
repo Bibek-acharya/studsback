@@ -1,6 +1,9 @@
 package auth
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 type RegisterRequest struct {
 	Email          string `json:"email" binding:"required,email"`
@@ -367,6 +370,53 @@ type SuperadminDashboardStats struct {
 	PendingProviders    int64 `json:"pending_providers"`
 }
 
+// DashboardOverview is everything the superadmin landing shows beyond the
+// headline counts: where students are, who joined, what is waiting, and what
+// just happened.
+type DashboardOverview struct {
+	PendingResources int64             `json:"pending_resources"`
+	StudentsByLevel  []LevelCount      `json:"students_by_level"`
+	NewestStudents   []NewStudent      `json:"newest_students"`
+	PendingApprovals []PendingApproval `json:"pending_approvals"`
+	RecentActivity   []ActivityEntry   `json:"recent_activity"`
+}
+
+// LevelCount is how many students sit at one education level. Students with no
+// education entry are counted under "Not set" so the total always adds up.
+type LevelCount struct {
+	Level string `json:"level"`
+	Count int64  `json:"count"`
+}
+
+// NewStudent is one row of the "Newest students" table.
+type NewStudent struct {
+	ID        uint      `json:"id"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email"`
+	Level     string    `json:"level"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// PendingApproval is one thing waiting on a superadmin. Kind is "institution",
+// "provider" or "resource"; the dashboard sends the click to that queue.
+type PendingApproval struct {
+	Kind      string    `json:"kind"`
+	ID        uint      `json:"id"`
+	Title     string    `json:"title"`
+	Sub       string    `json:"sub"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ActivityEntry is a recent platform event, derived from real rows (signups and
+// submissions): there is no separate audit log to read.
+type ActivityEntry struct {
+	Kind      string    `json:"kind"`
+	Title     string    `json:"title"`
+	Detail    string    `json:"detail"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // Superadmin CRUD request types for programs, entrances, admission pages
 type SuperadminCreateProgramRequest struct {
 	InstitutionID       *uint  `json:"institution_id"`
@@ -442,48 +492,48 @@ type SuperadminCreateEntranceRequest struct {
 }
 
 type SuperadminUpdateEntranceRequest struct {
-	InstitutionID          *uint  `json:"institution_id"`
-	InstitutionName        *string `json:"institution_name"`
-	InstitutionLocation    *string `json:"institution_location"`
-	InstitutionLink        *string `json:"institution_link"`
-	InstitutionAffiliation *string `json:"institution_affiliation"`
-	InstitutionLogo        *string `json:"institution_logo"`
-	ExamMode               *string `json:"exam_mode"`
-	ExamScope              *string `json:"exam_scope"`
-	Title                  *string          `json:"title"`
-	Description            *string          `json:"description"`
-	Program                *string          `json:"program"`
-	Date                   *string          `json:"date"`
-	StartTime              *string          `json:"start_time"`
-	EndTime                *string          `json:"end_time"`
-	Duration               *int             `json:"duration"`
-	TotalMarks             *int             `json:"total_marks"`
-	PassingMarks           *int             `json:"passing_marks"`
-	TotalSeats             *int             `json:"total_seats"`
-	Instructions           *string          `json:"instructions"`
-	HeroBanner             *string          `json:"hero_banner"`
-	Questions              interface{}      `json:"questions"`
-	Status                 *string          `json:"status"`
-	ApplicationFee         *string          `json:"application_fee"`
-	OverviewDetails        json.RawMessage  `json:"overview_details"`
-	ExamDateSchedules      json.RawMessage  `json:"exam_date_schedules"`
-	EligibilityList        json.RawMessage  `json:"eligibility_list"`
-	ApplicationSteps       json.RawMessage  `json:"application_steps"`
-	ExamPattern            json.RawMessage  `json:"exam_pattern"`
-	SubjectMarks           json.RawMessage  `json:"subject_marks"`
-	ModelSets              json.RawMessage  `json:"model_sets"`
-	UpcomingDates          json.RawMessage  `json:"upcoming_dates"`
-	ContactPersons         json.RawMessage  `json:"contact_persons"`
-	Faqs                   json.RawMessage  `json:"faqs"`
-	Email                  *string          `json:"email"`
-	ContactNumber          *string          `json:"contact_number"`
-	SocialLinks            json.RawMessage  `json:"social_links"`
-	ApplicationLink        *string          `json:"application_link"`
-	NoticeFile             *string          `json:"notice_file"`
-	EmbeddedMap            *string          `json:"embedded_map"`
-	RequiredDocuments      json.RawMessage  `json:"required_documents"`
-	ExaminationSchedule    json.RawMessage  `json:"examination_schedule"`
-	ProgramsOffered        json.RawMessage  `json:"programs_offered"`
+	InstitutionID          *uint           `json:"institution_id"`
+	InstitutionName        *string         `json:"institution_name"`
+	InstitutionLocation    *string         `json:"institution_location"`
+	InstitutionLink        *string         `json:"institution_link"`
+	InstitutionAffiliation *string         `json:"institution_affiliation"`
+	InstitutionLogo        *string         `json:"institution_logo"`
+	ExamMode               *string         `json:"exam_mode"`
+	ExamScope              *string         `json:"exam_scope"`
+	Title                  *string         `json:"title"`
+	Description            *string         `json:"description"`
+	Program                *string         `json:"program"`
+	Date                   *string         `json:"date"`
+	StartTime              *string         `json:"start_time"`
+	EndTime                *string         `json:"end_time"`
+	Duration               *int            `json:"duration"`
+	TotalMarks             *int            `json:"total_marks"`
+	PassingMarks           *int            `json:"passing_marks"`
+	TotalSeats             *int            `json:"total_seats"`
+	Instructions           *string         `json:"instructions"`
+	HeroBanner             *string         `json:"hero_banner"`
+	Questions              interface{}     `json:"questions"`
+	Status                 *string         `json:"status"`
+	ApplicationFee         *string         `json:"application_fee"`
+	OverviewDetails        json.RawMessage `json:"overview_details"`
+	ExamDateSchedules      json.RawMessage `json:"exam_date_schedules"`
+	EligibilityList        json.RawMessage `json:"eligibility_list"`
+	ApplicationSteps       json.RawMessage `json:"application_steps"`
+	ExamPattern            json.RawMessage `json:"exam_pattern"`
+	SubjectMarks           json.RawMessage `json:"subject_marks"`
+	ModelSets              json.RawMessage `json:"model_sets"`
+	UpcomingDates          json.RawMessage `json:"upcoming_dates"`
+	ContactPersons         json.RawMessage `json:"contact_persons"`
+	Faqs                   json.RawMessage `json:"faqs"`
+	Email                  *string         `json:"email"`
+	ContactNumber          *string         `json:"contact_number"`
+	SocialLinks            json.RawMessage `json:"social_links"`
+	ApplicationLink        *string         `json:"application_link"`
+	NoticeFile             *string         `json:"notice_file"`
+	EmbeddedMap            *string         `json:"embedded_map"`
+	RequiredDocuments      json.RawMessage `json:"required_documents"`
+	ExaminationSchedule    json.RawMessage `json:"examination_schedule"`
+	ProgramsOffered        json.RawMessage `json:"programs_offered"`
 }
 
 type SuperadminCreateAdmissionPageRequest struct {
