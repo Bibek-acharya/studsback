@@ -936,6 +936,9 @@ func main() {
 	systemAdminRoleMW := middleware.RequireRole(system.PlatformAdminRoles()...)
 	universityAdminRoleMW := middleware.RequireRole(university.PlatformAdminRoles()...)
 	searchAdminRoleMW := middleware.RequireRole(search.PlatformAdminRoles()...)
+	// Support staff routes read every student's tickets and reply/resolve them:
+	// platform admins only, not the wide roleMW.
+	supportAdminRoleMW := middleware.RequireRole(support.PlatformAdminRoles()...)
 
 	usageTracker := analytics.NewUsageTracker(30 * time.Minute)
 	router.Use(usageTracker.Middleware())
@@ -955,7 +958,7 @@ func main() {
 	counselling.RegisterRoutes(router, authMW, roleMW, counsellingHandler)
 	education.RegisterRoutes(router, authMW, roleMW, educationHandler)
 	feedback.RegisterRoutes(router, authMW, roleMW, feedbackHandler)
-	support.RegisterRoutes(router, authMW, roleMW, supportHandler)
+	support.RegisterRoutes(router, authMW, supportAdminRoleMW, supportHandler)
 	forum.RegisterRoutes(router, authMW, roleMW, forumHandler)
 	institution.RegisterRoutes(router, authMW, roleMW, institutionHandler)
 	projectshiksha.RegisterRoutes(router, authMW, roleMW, projectShikshaHandler)

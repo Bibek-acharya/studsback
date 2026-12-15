@@ -182,12 +182,15 @@ const (
 	// PrivatePrefix is reserved for objects that must only ever be reachable
 	// through an authenticated domain endpoint.
 	PrivatePrefix = "private/"
+	// SupportPrefix holds support-ticket attachments, served only through the
+	// owner-scoped /api/v1/support/tickets/:id/messages/:messageId/attachment.
+	SupportPrefix = "support/"
 	// PrivateVideoPrefix holds normalized study-resource videos.
 	PrivateVideoPrefix = PrivatePrefix + "study-resources/"
 )
 
 // privatePrefixes is the deny list consulted by IsPrivateKey.
-var privatePrefixes = []string{StudyResourcePrefix, PrivatePrefix}
+var privatePrefixes = []string{StudyResourcePrefix, PrivatePrefix, SupportPrefix}
 
 // IsPrivateKey reports whether an object key belongs to a private prefix. The
 // key is cleaned first so "../private/x.mp4" style traversal cannot slip past
