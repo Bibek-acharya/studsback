@@ -1,0 +1,233 @@
+package support
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
+
+	"studsphere/backend/internal/notification"
+)
+
+var (
+	ErrNotFound     = errors.New("ticket not found")
+	ErrInvalidTopic = errors.New("invalid topic")
+	ErrValidation   = errors.New("validation failed")
+	ErrResolved     = errors.New("ticket is resolved")
+	ErrRateLimited  = errors.New("too many tickets, try again later")
+)
+
+const (
+	maxTicketsPerHour = 5
+	codeBase          = 1040
+	previewMax        = 140
+)
+
+type Service struct {
+	repo     *Repository
+	notifier notification.Notifier
+}
+
+func NewService(repo *Repository, notifier notification.Notifier) *Service {
+	return &Service{repo: repo, notifier: notifier}
+}
+
+func validationErr(msg string) error { return fmt.Errorf("%w: %s", ErrValidation, msg) }
+
+func validTopic(t string) bool {
+	for _, k := range Topics {
+		if k == t {
+			return true
+		}
+	}
+	return false
+}
+
+func preview(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) <= previewMax {
+		return s
+	}
+	return string([]rune(s)[:previewMax])
+}
+
+func summary(t Ticket) TicketSummary {
+	return TicketSummary{ID: t.ID, Code: t.Code, Topic: t.Topic, Subject: t.Subject, Status: t.Status,
+		LastPreview: t.LastPreview, LastMessageAt: t.LastMessageAt}
+}
+
+func summaries(ts []Ticket) []TicketSummary {
+	out := make([]TicketSummary, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, summary(t))
+	}
+	return out
+}
+
+func (s *Service) detail(t *Ticket) (*TicketDetail, error) {
+	msgs, err := s.repo.Messages(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	d := &TicketDetail{TicketSummary: summary(*t), Messages: make([]MessageView, 0, len(msgs))}
+	for _, m := range msgs {
+		d.Messages = append(d.Messages, MessageView{ID: m.ID, AuthorType: m.AuthorType, Body: m.Body,
+			HasAttachment: m.AttachmentKey != "", AttachmentName: m.AttachmentName, CreatedAt: m.CreatedAt})
+	}
+	return d, nil
+}
+
+func (s *Service) Create(ctx context.Context, userID uint, in CreateInput) (*TicketDetail, error) {
+	_ = ctx
+	if !validTopic(in.Topic) {
+		return nil, ErrInvalidTopic
+	}
+	subject := strings.TrimSpace(in.Subject)
+	if n := utf8.RuneCountInString(subject); n < 5 || n > 120 {
+		return nil, validationErr("subject must be 5-120 characters")
+	}
+	body := strings.TrimSpace(in.Message)
+	if n := utf8.RuneCountInString(body); n < 10 || n > 1000 {
+		return nil, validationErr("message must be 10-1000 characters")
+	}
+	n, err := s.repo.CountCreatedSince(userID, time.Now().Add(-time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	if n >= maxTicketsPerHour {
+		return nil, ErrRateLimited
+	}
+
+	now := time.Now()
+	t := &Ticket{UserID: userID, Topic: in.Topic, Subject: subject, Status: StatusOpen,
+		LastPreview: preview(body), LastMessageAt: now}
+	err = s.repo.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(t).Error; err != nil {
+			return err
+		}
+		t.Code = fmt.Sprintf("SS-%d", codeBase+int(t.ID))
+		if err := tx.Model(t).UpdateColumn("code", t.Code).Error; err != nil {
+			return err
+		}
+		m := &Message{TicketID: t.ID, AuthorType: AuthorStudent, AuthorID: userID, Body: body}
+		if in.Attachment != nil {
+			m.AttachmentKey, m.AttachmentName = in.Attachment.Key, in.Attachment.Name
+		}
+		return tx.Create(m).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.detail(t)
+}
+
+func (s *Service) List(userID uint, status string) ([]TicketSummary, error) {
+	ts, err := s.repo.List(userID, status)
+	if err != nil {
+		return nil, err
+	}
+	return summaries(ts), nil
+}
+
+func (s *Service) ListAll(status string) ([]TicketSummary, error) {
+	ts, err := s.repo.List(0, status)
+	if err != nil {
+		return nil, err
+	}
+	return summaries(ts), nil
+}
+
+func mapFind(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Service) Get(userID, ticketID uint) (*TicketDetail, error) {
+	t, err := s.repo.FindForUser(userID, ticketID)
+	if err != nil {
+		return nil, mapFind(err)
+	}
+	return s.detail(t)
+}
+
+func validReply(body string) (string, error) {
+	body = strings.TrimSpace(body)
+	if n := utf8.RuneCountInString(body); n < 1 || n > 1000 {
+		return "", validationErr("reply must be 1-1000 characters")
+	}
+	return body, nil
+}
+
+func (s *Service) addMessage(t *Ticket, authorType string, authorID uint, body, newStatus string) (*Message, error) {
+	m := &Message{TicketID: t.ID, AuthorType: authorType, AuthorID: authorID, Body: body}
+	now := time.Now()
+	err := s.repo.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(m).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Ticket{}).Where("id = ?", t.ID).Updates(map[string]any{
+			"status": newStatus, "last_preview": preview(body), "last_message_at": now,
+		}).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (s *Service) Reply(ctx context.Context, userID, ticketID uint, body string) (*Message, error) {
+	_ = ctx
+	t, err := s.repo.FindForUser(userID, ticketID)
+	if err != nil {
+		return nil, mapFind(err)
+	}
+	if t.Status == StatusResolved {
+		return nil, ErrResolved
+	}
+	body, err = validReply(body)
+	if err != nil {
+		return nil, err
+	}
+	return s.addMessage(t, AuthorStudent, userID, body, StatusOpen)
+}
+
+// StaffReply adds a staff message and marks the ticket awaiting the student.
+func (s *Service) StaffReply(ctx context.Context, staffID, ticketID uint, body string) (*Message, error) {
+	_ = ctx
+	t, err := s.repo.FindByID(ticketID)
+	if err != nil {
+		return nil, mapFind(err)
+	}
+	if t.Status == StatusResolved {
+		return nil, ErrResolved
+	}
+	body, err = validReply(body)
+	if err != nil {
+		return nil, err
+	}
+	return s.addMessage(t, AuthorStaff, staffID, body, StatusAwaitingStudent)
+}
+
+func (s *Service) SetStatus(ctx context.Context, ticketID uint, status string) error {
+	_ = ctx
+	switch status {
+	case StatusOpen, StatusAwaitingStudent, StatusResolved:
+	default:
+		return validationErr("invalid status")
+	}
+	t, err := s.repo.FindByID(ticketID)
+	if err != nil {
+		return mapFind(err)
+	}
+	upd := map[string]any{"status": status, "resolved_at": nil}
+	if status == StatusResolved {
+		upd["resolved_at"] = time.Now()
+	}
+	return s.repo.db.Model(&Ticket{}).Where("id = ?", t.ID).Updates(upd).Error
+}
