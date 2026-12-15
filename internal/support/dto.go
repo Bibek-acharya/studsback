@@ -37,3 +37,16 @@ type TicketDetail struct {
 	TicketSummary
 	Messages []MessageView `json:"messages"`
 }
+
+// AdminTicketSummary is the staff view of a ticket: it adds the owner so staff
+// know whom they are answering. Never returned on student routes.
+type AdminTicketSummary struct {
+	TicketSummary
+	UserID uint `json:"user_id"`
+}
+
+// AdminTicketDetail is the full thread for staff, with the owner.
+type AdminTicketDetail struct {
+	TicketDetail
+	UserID uint `json:"user_id"`
+}

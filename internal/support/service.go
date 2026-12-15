@@ -134,12 +134,17 @@ func (s *Service) List(userID uint, status string) ([]TicketSummary, error) {
 	return summaries(ts), nil
 }
 
-func (s *Service) ListAll(status string) ([]TicketSummary, error) {
+// ListAll is the staff list across all users; each row carries the owner.
+func (s *Service) ListAll(status string) ([]AdminTicketSummary, error) {
 	ts, err := s.repo.List(0, status)
 	if err != nil {
 		return nil, err
 	}
-	return summaries(ts), nil
+	out := make([]AdminTicketSummary, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, AdminTicketSummary{TicketSummary: summary(t), UserID: t.UserID})
+	}
+	return out, nil
 }
 
 func mapFind(err error) error {
@@ -155,6 +160,19 @@ func (s *Service) Get(userID, ticketID uint) (*TicketDetail, error) {
 		return nil, mapFind(err)
 	}
 	return s.detail(t)
+}
+
+// GetAny is the staff read of any ticket's full thread, without an owner filter.
+func (s *Service) GetAny(ticketID uint) (*AdminTicketDetail, error) {
+	t, err := s.repo.FindByID(ticketID)
+	if err != nil {
+		return nil, mapFind(err)
+	}
+	d, err := s.detail(t)
+	if err != nil {
+		return nil, err
+	}
+	return &AdminTicketDetail{TicketDetail: *d, UserID: t.UserID}, nil
 }
 
 func validReply(body string) (string, error) {
@@ -269,6 +287,19 @@ func (s *Service) AttachmentFor(userID, ticketID, messageID uint) (key, name str
 	if err != nil {
 		return "", "", mapFind(err)
 	}
+	return s.attachmentOf(t, messageID)
+}
+
+// AttachmentForAny is the staff variant of AttachmentFor: no owner filter.
+func (s *Service) AttachmentForAny(ticketID, messageID uint) (key, name string, err error) {
+	t, err := s.repo.FindByID(ticketID)
+	if err != nil {
+		return "", "", mapFind(err)
+	}
+	return s.attachmentOf(t, messageID)
+}
+
+func (s *Service) attachmentOf(t *Ticket, messageID uint) (key, name string, err error) {
 	var m Message
 	if err := s.repo.db.Where("id = ? AND ticket_id = ?", messageID, t.ID).First(&m).Error; err != nil {
 		return "", "", mapFind(err)

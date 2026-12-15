@@ -19,7 +19,16 @@ type fakeStore struct {
 	puts    map[string][]byte
 	deletes []string
 	opens   int
+	closes  int
 }
+
+// closingReader records Close so tests can prove the handler releases the object.
+type closingReader struct {
+	*bytes.Reader
+	f *fakeStore
+}
+
+func (c closingReader) Close() error { c.f.closes++; return nil }
 
 func (f *fakeStore) Put(key string, data []byte, _ string) error {
 	if f.puts == nil {
@@ -28,9 +37,9 @@ func (f *fakeStore) Put(key string, data []byte, _ string) error {
 	f.puts[key] = data
 	return nil
 }
-func (f *fakeStore) Open(key string) (io.Reader, error) {
+func (f *fakeStore) Open(key string) (io.ReadCloser, error) {
 	f.opens++
-	return bytes.NewReader(f.puts[key]), nil
+	return closingReader{bytes.NewReader(f.puts[key]), f}, nil
 }
 func (f *fakeStore) Delete(key string) error { f.deletes = append(f.deletes, key); return nil }
 
@@ -46,7 +55,13 @@ func setup(t *testing.T, roleAllows bool) (*gin.Engine, *Service, *fakeStore, in
 		if v := c.GetHeader("X-User"); v == "2" {
 			uid = 2
 		}
+		role := "student"
+		if v := c.GetHeader("X-Role"); v != "" {
+			role = v
+		}
 		c.Set("user_id", uid)
+		c.Set("user_role", role)
+		c.Set("provider_id", uint(77))
 		c.Next()
 	}
 	roleMW := func(c *gin.Context) {
@@ -79,7 +94,14 @@ func multipartBody(t *testing.T, fields map[string]string, fname string, file []
 var okFields = map[string]string{"topic": "account", "subject": "Cannot log in", "message": "I cannot log in to my account"}
 
 func do(r *gin.Engine, method, path string, body io.Reader, ctype, user string) *httptest.ResponseRecorder {
+	return doAs(r, method, path, body, ctype, user, "")
+}
+
+func doAs(r *gin.Engine, method, path string, body io.Reader, ctype, user, role string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, body)
+	if role != "" {
+		req.Header.Set("X-Role", role)
+	}
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
@@ -126,9 +148,10 @@ func TestCreateRejects6MBAttachmentAndBadExtension(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fname string
 		size  int
-	}{"too big": {"a.png", 6 << 20}, "just over 5MB": {"a.pdf", 5<<20 + 1}, "bad ext": {"a.exe", 10}} {
+		code  int
+	}{"too big": {"a.png", 6 << 20, 413}, "just over 5MB": {"a.pdf", 5<<20 + 1, 413}, "bad ext": {"a.exe", 10, 400}} {
 		w := postTicket(t, r, tc.fname, make([]byte, tc.size))
-		if w.Code != 400 {
+		if w.Code != tc.code {
 			t.Fatalf("%s: code %d", name, w.Code)
 		}
 	}

@@ -35,7 +35,7 @@ var unsafeNameChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 // fileStore abstracts attachment storage so tests can use a fake.
 type fileStore interface {
 	Put(key string, data []byte, contentType string) error
-	Open(key string) (io.Reader, error)
+	Open(key string) (io.ReadCloser, error)
 	Delete(key string) error
 }
 
@@ -45,9 +45,17 @@ func (minioStore) Put(key string, data []byte, contentType string) error {
 	return storage.UploadBytes(key, data, contentType)
 }
 
-func (minioStore) Open(key string) (io.Reader, error) {
+// Open returns the object reader. storage.Get hands back a *minio.Object typed
+// as io.Reader; it must be closed or its goroutine and connection leak.
+func (minioStore) Open(key string) (io.ReadCloser, error) {
 	r, _, err := storage.Get(key)
-	return r, err
+	if err != nil {
+		return nil, err
+	}
+	if rc, ok := r.(io.ReadCloser); ok {
+		return rc, nil
+	}
+	return io.NopCloser(r), nil
 }
 
 func (minioStore) Delete(key string) error { return storage.DeleteObject(key) }
@@ -95,6 +103,14 @@ func fail(c *gin.Context, err error) {
 	}
 }
 
+const tooLargeMsg = "Attachment is too large (max 5 MB)"
+
+// isTooLarge reports whether a form-parse error came from the MaxBytesReader cap.
+func isTooLarge(err error) bool {
+	var mbe *http.MaxBytesError
+	return errors.As(err, &mbe)
+}
+
 func authedUser(c *gin.Context) (uint, bool) {
 	uid := getUserID(c)
 	if uid == 0 {
@@ -130,7 +146,7 @@ func (h *Handler) CreateTicket(c *gin.Context) {
 			return
 		}
 		if fh.Size > maxAttachmentBytes {
-			response.Error(c, http.StatusBadRequest, "Attachment must be 5 MB or smaller")
+			response.Error(c, http.StatusRequestEntityTooLarge, tooLargeMsg)
 			return
 		}
 		f, err := fh.Open()
@@ -141,10 +157,13 @@ func (h *Handler) CreateTicket(c *gin.Context) {
 		defer f.Close()
 		data, err = io.ReadAll(io.LimitReader(f, maxAttachmentBytes+1))
 		if err != nil || len(data) > maxAttachmentBytes {
-			response.Error(c, http.StatusBadRequest, "Attachment must be 5 MB or smaller")
+			response.Error(c, http.StatusRequestEntityTooLarge, tooLargeMsg)
 			return
 		}
 	case errors.Is(err, http.ErrMissingFile):
+	case isTooLarge(err):
+		response.Error(c, http.StatusRequestEntityTooLarge, tooLargeMsg)
+		return
 	default:
 		response.Error(c, http.StatusBadRequest, "Invalid or oversized request")
 		return
@@ -249,12 +268,17 @@ func (h *Handler) DownloadAttachment(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.serveAttachment(c, key, name)
+}
+
+func (h *Handler) serveAttachment(c *gin.Context, key, name string) {
 	r, err := h.store.Open(key)
 	if err != nil {
 		log.Printf("support: open attachment %s: %v", key, err)
 		response.Error(c, http.StatusInternalServerError, "Failed to read attachment")
 		return
 	}
+	defer r.Close()
 	ctype := attachmentTypes[strings.ToLower(filepath.Ext(key))]
 	if ctype == "" {
 		ctype = "application/octet-stream"
@@ -262,6 +286,38 @@ func (h *Handler) DownloadAttachment(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", unsafeNameChars.ReplaceAllString(name, "_")))
 	c.DataFromReader(http.StatusOK, -1, ctype, r, nil)
+}
+
+// AdminGetTicket returns any ticket's full thread and owner for staff.
+func (h *Handler) AdminGetTicket(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	d, err := h.service.GetAny(id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	response.Success(c, http.StatusOK, "Ticket fetched", d)
+}
+
+// AdminDownloadAttachment serves any ticket's attachment to staff.
+func (h *Handler) AdminDownloadAttachment(c *gin.Context) {
+	id, ok := parseID(c, "id")
+	if !ok {
+		return
+	}
+	mid, ok := parseID(c, "messageId")
+	if !ok {
+		return
+	}
+	key, name, err := h.service.AttachmentForAny(id, mid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	h.serveAttachment(c, key, name)
 }
 
 func (h *Handler) AdminList(c *gin.Context) {

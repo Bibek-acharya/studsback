@@ -211,3 +211,25 @@ func TestAttachmentForOwnerScoped(t *testing.T) {
 	}
 	_ = db
 }
+
+func TestStaffSetStatusOpenReopensResolvedTicket(t *testing.T) {
+	s, _ := newTestService(t)
+	d := mk(t, s, 1)
+	ctx := context.Background()
+	if err := s.SetStatus(ctx, d.ID, StatusResolved); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetStatus(ctx, d.ID, StatusOpen); err != nil {
+		t.Fatal(err)
+	}
+	var tk Ticket
+	if err := s.repo.db.First(&tk, d.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != StatusOpen || tk.ResolvedAt != nil {
+		t.Fatalf("status %q resolved_at %v", tk.Status, tk.ResolvedAt)
+	}
+	if _, err := s.Reply(ctx, 1, d.ID, "thanks, one more thing"); err != nil {
+		t.Fatalf("reply after reopen: %v", err)
+	}
+}
