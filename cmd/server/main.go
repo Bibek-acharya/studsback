@@ -53,6 +53,7 @@ import (
 	"studsphere/backend/internal/shared/storage"
 	"studsphere/backend/internal/studentdashboard"
 	"studsphere/backend/internal/studyresources"
+	"studsphere/backend/internal/support"
 	"studsphere/backend/internal/system"
 	"studsphere/backend/internal/tools"
 	"studsphere/backend/internal/university"
@@ -318,6 +319,8 @@ func main() {
 		&system.SystemSetting{},
 		&chat.SitePage{},
 		&feedback.Feedback{},
+		&support.Ticket{},
+		&support.Message{},
 		&faq.FAQCategory{},
 		&faq.FAQItem{},
 		&studyresources.StudyResource{},
@@ -578,6 +581,7 @@ func main() {
 	educationHandler := education.NewHandler(educationSvc)
 
 	feedbackHandler := feedback.NewHandler(feedback.NewService(feedback.NewRepository(db), notificationSvc))
+	supportHandler := support.NewHandler(support.NewService(support.NewRepository(db), notificationSvc))
 
 	forumHandler := forum.NewHandler(forum.NewService(forum.NewRepository(db), notificationSvc))
 
@@ -951,6 +955,7 @@ func main() {
 	counselling.RegisterRoutes(router, authMW, roleMW, counsellingHandler)
 	education.RegisterRoutes(router, authMW, roleMW, educationHandler)
 	feedback.RegisterRoutes(router, authMW, roleMW, feedbackHandler)
+	support.RegisterRoutes(router, authMW, roleMW, supportHandler)
 	forum.RegisterRoutes(router, authMW, roleMW, forumHandler)
 	institution.RegisterRoutes(router, authMW, roleMW, institutionHandler)
 	projectshiksha.RegisterRoutes(router, authMW, roleMW, projectShikshaHandler)

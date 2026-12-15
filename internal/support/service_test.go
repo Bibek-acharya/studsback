@@ -183,3 +183,31 @@ func TestStudentReplyReopensAwaitingToOpen(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestAttachmentForOwnerScoped(t *testing.T) {
+	s, db := newTestService(t)
+	d, err := s.Create(context.Background(), 1, CreateInput{Topic: "account", Subject: "Cannot log in",
+		Message: "I cannot log in to my account", Attachment: &Attachment{Key: "support/1/x-a.png", Name: "a.png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid := d.Messages[0].ID
+	key, name, err := s.AttachmentFor(1, d.ID, mid)
+	if err != nil || key != "support/1/x-a.png" || name != "a.png" {
+		t.Fatalf("owner: %q %q %v", key, name, err)
+	}
+	if _, _, err := s.AttachmentFor(2, d.ID, mid); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("non-owner: %v", err)
+	}
+	if _, _, err := s.AttachmentFor(1, d.ID, mid+99); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing msg: %v", err)
+	}
+	m2, err := s.Reply(context.Background(), 1, d.ID, "follow up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AttachmentFor(1, d.ID, m2.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no attachment: %v", err)
+	}
+	_ = db
+}

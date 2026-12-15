@@ -261,3 +261,20 @@ func (s *Service) SetStatus(ctx context.Context, ticketID uint, status string) e
 	}
 	return nil
 }
+
+// AttachmentFor returns the storage key and display name of a message
+// attachment, scoped to the ticket owner. Anything else is ErrNotFound.
+func (s *Service) AttachmentFor(userID, ticketID, messageID uint) (key, name string, err error) {
+	t, err := s.repo.FindForUser(userID, ticketID)
+	if err != nil {
+		return "", "", mapFind(err)
+	}
+	var m Message
+	if err := s.repo.db.Where("id = ? AND ticket_id = ?", messageID, t.ID).First(&m).Error; err != nil {
+		return "", "", mapFind(err)
+	}
+	if m.AttachmentKey == "" {
+		return "", "", ErrNotFound
+	}
+	return m.AttachmentKey, m.AttachmentName, nil
+}
