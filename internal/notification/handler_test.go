@@ -235,3 +235,124 @@ func TestBroadcastCreatesCampaignAndFansOut(t *testing.T) {
 		t.Fatalf("fanout replay duplicated rows: %d", n)
 	}
 }
+
+func doReq(r *gin.Engine, method, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+	return w
+}
+
+func TestMarkUnreadOwnership(t *testing.T) {
+	db := testDB(t)
+	h := NewHandler(NewService(db))
+	repo := NewRepository(db)
+	rows := []AccountNotification{
+		{AccountType: "user", AccountID: 42, EventKey: EventAccountWelcome, Category: "account", Title: "mine"},
+		{AccountType: "user", AccountID: 42, EventKey: EventAccountWelcome, Category: "account", Title: "unread"},
+		{AccountType: "user", AccountID: 43, EventKey: EventAccountWelcome, Category: "account", Title: "other"},
+	}
+	if err := repo.InsertNotifications(nil, rows); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if n, err := repo.MarkRead("user", 42, rows[0].ID); err != nil || n != 1 {
+		t.Fatalf("seed read: n=%d err=%v", n, err)
+	}
+	if n, err := repo.MarkRead("user", 43, rows[2].ID); err != nil || n != 1 {
+		t.Fatalf("seed read other: n=%d err=%v", n, err)
+	}
+	r := studentRouter(h, 42)
+	before, _ := repo.UnreadCount("user", 42)
+
+	w := doReq(r, http.MethodPut, fmt.Sprintf("/api/v1/notifications/%d/unread", rows[0].ID))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"message":"marked unread"`) {
+		t.Fatalf("own unread status=%d body=%s", w.Code, w.Body.String())
+	}
+	if after, _ := repo.UnreadCount("user", 42); after != before+1 {
+		t.Fatalf("unread count %d -> %d, want +1", before, after)
+	}
+
+	// Another account's id -> 404, row untouched.
+	w = doReq(r, http.MethodPut, fmt.Sprintf("/api/v1/notifications/%d/unread", rows[2].ID))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("foreign unread status=%d want 404", w.Code)
+	}
+	if n, _ := repo.UnreadCount("user", 43); n != 0 {
+		t.Fatalf("foreign row was modified, unread=%d", n)
+	}
+
+	// Already-unread row -> 404.
+	w = doReq(r, http.MethodPut, fmt.Sprintf("/api/v1/notifications/%d/unread", rows[1].ID))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("already-unread status=%d want 404", w.Code)
+	}
+}
+
+func TestClearAllScopedToCallerAndSkipsArchived(t *testing.T) {
+	db := testDB(t)
+	h := NewHandler(NewService(db))
+	repo := NewRepository(db)
+	rows := []AccountNotification{
+		{AccountType: "user", AccountID: 42, EventKey: EventAccountWelcome, Category: "account", Title: "a1"},
+		{AccountType: "user", AccountID: 42, EventKey: EventAccountWelcome, Category: "account", Title: "a2"},
+		{AccountType: "user", AccountID: 42, EventKey: EventAccountWelcome, Category: "account", Title: "archived"},
+		{AccountType: "user", AccountID: 43, EventKey: EventAccountWelcome, Category: "account", Title: "b1"},
+	}
+	if err := repo.InsertNotifications(nil, rows); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if n, err := repo.SetArchived("user", 42, rows[2].ID, true); err != nil || n != 1 {
+		t.Fatalf("archive: n=%d err=%v", n, err)
+	}
+	r := studentRouter(h, 42)
+
+	w := doReq(r, http.MethodDelete, "/api/v1/notifications")
+	if w.Code != http.StatusOK {
+		t.Fatalf("clear-all status=%d body=%s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			Updated int64 `json:"updated"`
+		} `json:"data"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp.Data.Updated != 2 || resp.Message != "ok" {
+		t.Fatalf("resp=%s", w.Body.String())
+	}
+
+	// Archived row survives for A.
+	var list struct {
+		Data struct {
+			Notifications []map[string]any `json:"notifications"`
+			UnreadCount   int              `json:"unread_count"`
+		} `json:"data"`
+	}
+	w = doReq(r, http.MethodGet, "/api/v1/notifications?archived=true")
+	_ = json.Unmarshal(w.Body.Bytes(), &list)
+	if len(list.Data.Notifications) != 1 {
+		t.Fatalf("archived rows=%d want 1", len(list.Data.Notifications))
+	}
+	w = doReq(r, http.MethodGet, "/api/v1/notifications")
+	list.Data.Notifications = nil
+	_ = json.Unmarshal(w.Body.Bytes(), &list)
+	if len(list.Data.Notifications) != 0 || list.Data.UnreadCount != 0 {
+		t.Fatalf("inbox not cleared: %s", w.Body.String())
+	}
+	// B untouched.
+	if n, _ := repo.UnreadCount("user", 43); n != 1 {
+		t.Fatalf("B unread=%d want 1", n)
+	}
+	// DELETE /:id still routes separately from DELETE "".
+	if w := doReq(r, http.MethodDelete, "/api/v1/notifications/999999"); w.Code != http.StatusNotFound {
+		t.Fatalf("delete by id status=%d want 404", w.Code)
+	}
+}
+
+func TestClearAllEmptyInboxReturnsZero(t *testing.T) {
+	db := testDB(t)
+	r := studentRouter(NewHandler(NewService(db)), 42)
+	w := doReq(r, http.MethodDelete, "/api/v1/notifications")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"updated":0`) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}

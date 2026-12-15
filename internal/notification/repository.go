@@ -115,6 +115,21 @@ func (r *Repository) SoftDelete(accountType string, accountID, id uint) (int64, 
 	return res.RowsAffected, res.Error
 }
 
+// MarkUnread clears read_at on one of the caller's already-read rows.
+func (r *Repository) MarkUnread(accountType string, accountID, id uint) (int64, error) {
+	res := r.db.Model(&AccountNotification{}).
+		Where("account_type = ? AND account_id = ? AND id = ? AND read_at IS NOT NULL", accountType, accountID, id).
+		Update("read_at", nil)
+	return res.RowsAffected, res.Error
+}
+
+// SoftDeleteAll soft-deletes every non-archived row in the caller's inbox.
+func (r *Repository) SoftDeleteAll(accountType string, accountID uint) (int64, error) {
+	res := r.db.Where("account_type = ? AND account_id = ? AND archived_at IS NULL", accountType, accountID).
+		Delete(&AccountNotification{})
+	return res.RowsAffected, res.Error
+}
+
 // AcquireLease implements doc 04 §4d: one atomic statement, three outcomes.
 //   - inserted=true            → new lease; caller inserts the inbox row, then
 //     PointLeaseAtNotification back-fills the lease.

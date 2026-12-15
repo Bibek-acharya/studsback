@@ -137,6 +137,39 @@ func (h *Handler) remove(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
 }
 
+func (h *Handler) markUnread(c *gin.Context) {
+	at, aid, ok := identity(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unknown role"})
+		return
+	}
+	id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
+	n, err := h.svc.repo.MarkUnread(at, aid, uint(id))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if n == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found in your inbox"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "marked unread"})
+}
+
+func (h *Handler) clearAll(c *gin.Context) {
+	at, aid, ok := identity(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unknown role"})
+		return
+	}
+	n, err := h.svc.repo.SoftDeleteAll(at, aid)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{"updated": n}, "message": "ok"})
+}
+
 // toItem builds the response shape with the transition envelope synthesized.
 func toItem(r AccountNotification, accountType string, accountID uint) NotificationItem {
 	item := NotificationItem{

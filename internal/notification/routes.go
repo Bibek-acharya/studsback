@@ -16,9 +16,11 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup, superadminMW gin.HandlerFu
 	g.GET("/unread-count", h.unreadCount)
 	g.PUT("/:id/read", h.markRead)
 	g.PUT("/read-all", h.markAllRead)
+	g.PUT("/:id/unread", h.markUnread)
 	g.PUT("/:id/archive", h.archive(true))
 	g.PUT("/:id/unarchive", h.archive(false))
 	g.DELETE("/:id", h.remove)
+	g.DELETE("", h.clearAll)
 
 	// Broadcast — superadmin-only via the middleware supplied at wiring time
 	// (same pattern as auth/routes.go's superadmin group).
