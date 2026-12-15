@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -168,12 +169,17 @@ func (s *Service) addMessage(t *Ticket, authorType string, authorID uint, body, 
 	m := &Message{TicketID: t.ID, AuthorType: authorType, AuthorID: authorID, Body: body}
 	now := time.Now()
 	err := s.repo.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(m).Error; err != nil {
-			return err
-		}
-		return tx.Model(&Ticket{}).Where("id = ?", t.ID).Updates(map[string]any{
+		// Conditional write: a ticket resolved since it was read must not be reopened.
+		res := tx.Model(&Ticket{}).Where("id = ? AND status <> ?", t.ID, StatusResolved).Updates(map[string]any{
 			"status": newStatus, "last_preview": preview(body), "last_message_at": now,
-		}).Error
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrResolved
+		}
+		return tx.Create(m).Error
 	})
 	if err != nil {
 		return nil, err
@@ -199,7 +205,6 @@ func (s *Service) Reply(ctx context.Context, userID, ticketID uint, body string)
 
 // StaffReply adds a staff message and marks the ticket awaiting the student.
 func (s *Service) StaffReply(ctx context.Context, staffID, ticketID uint, body string) (*Message, error) {
-	_ = ctx
 	t, err := s.repo.FindByID(ticketID)
 	if err != nil {
 		return nil, mapFind(err)
@@ -211,11 +216,30 @@ func (s *Service) StaffReply(ctx context.Context, staffID, ticketID uint, body s
 	if err != nil {
 		return nil, err
 	}
-	return s.addMessage(t, AuthorStaff, staffID, body, StatusAwaitingStudent)
+	m, err := s.addMessage(t, AuthorStaff, staffID, body, StatusAwaitingStudent)
+	if err != nil {
+		return nil, err
+	}
+	s.notify(ctx, notification.EventSupportTicketReply, t)
+	return m, nil
+}
+
+// notify sends a student-facing event; failures are logged, never returned.
+func (s *Service) notify(ctx context.Context, event string, t *Ticket) {
+	if s.notifier == nil {
+		return
+	}
+	err := s.notifier.Notify(ctx, notification.NotifyRequest{
+		EventKey:   event,
+		Recipients: []notification.Ref{{Type: "user", ID: t.UserID}},
+		Data:       map[string]any{"code": t.Code, "subject": t.Subject},
+	})
+	if err != nil {
+		log.Printf("support: notify %s for ticket %d: %v", event, t.ID, err)
+	}
 }
 
 func (s *Service) SetStatus(ctx context.Context, ticketID uint, status string) error {
-	_ = ctx
 	switch status {
 	case StatusOpen, StatusAwaitingStudent, StatusResolved:
 	default:
@@ -229,5 +253,11 @@ func (s *Service) SetStatus(ctx context.Context, ticketID uint, status string) e
 	if status == StatusResolved {
 		upd["resolved_at"] = time.Now()
 	}
-	return s.repo.db.Model(&Ticket{}).Where("id = ?", t.ID).Updates(upd).Error
+	if err := s.repo.db.Model(&Ticket{}).Where("id = ?", t.ID).Updates(upd).Error; err != nil {
+		return err
+	}
+	if status == StatusResolved && t.Status != StatusResolved {
+		s.notify(ctx, notification.EventSupportTicketResolved, t)
+	}
+	return nil
 }

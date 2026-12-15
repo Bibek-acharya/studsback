@@ -58,6 +58,8 @@ const (
 	EventSystemInstitutionPending      = "system.institution_pending"
 	EventSystemInquiryReceived         = "system.inquiry_received"
 	EventSystemInquiryReplied          = "system.inquiry_replied"
+	EventSupportTicketReply            = "support.ticket_reply"
+	EventSupportTicketResolved         = "support.ticket_resolved"
 	EventAccountNewDeviceLogin         = "account.new_device_login"
 	EventAccountSuspended              = "account.suspended"
 	EventAccountReinstated             = "account.reinstated"
@@ -192,6 +194,8 @@ var Registry = map[string]EventDef{
 	EventContentCreatedOwn:             ev(EventContentCreatedOwn, "content", PriorityLow, "{{.what}} Created", "Your {{.what}} \"{{.title}}\" was created.", "", RecipientExplicit, false, ""),
 	EventSystemAnnouncement:            ev(EventSystemAnnouncement, "system", PriorityCritical, "{{.title}}", "{{.body}}", "{{.link}}", RecipientExplicit, false, ""),
 	EventSystemInquiryReplied:          ev(EventSystemInquiryReplied, "system", PriorityNormal, "Inquiry Update", "Response received regarding your inquiry: {{.subject}}", "/user/inquiries", RecipientExplicit, true, ""),
+	EventSupportTicketReply:            ev(EventSupportTicketReply, "system", PriorityNormal, "Support replied to your request", "Support replied to {{.code}}: {{.subject}}", "/user/dashboard/faq", RecipientExplicit, true, ""),
+	EventSupportTicketResolved:         ev(EventSupportTicketResolved, "system", PriorityNormal, "Your support request was resolved", "{{.code}}: {{.subject}} was marked resolved.", "/user/dashboard/faq", RecipientExplicit, true, ""),
 	EventSystemInquiryReceived:         ev(EventSystemInquiryReceived, "moderation", PriorityNormal, "New Inquiry", "{{.name}} ({{.email}}): {{.subject}}", "", RecipientRole, false, ""),
 	EventSocialReviewReported:          ev(EventSocialReviewReported, "moderation", PriorityNormal, "Review Reported", "Review #{{.review_id}} reported: {{.reason}}", "", RecipientRole, false, ""),
 	EventModerationForumReport:         ev(EventModerationForumReport, "moderation", PriorityNormal, "Forum Content Reported", "{{.kind}} #{{.id}} reported: {{.reason}}", "", RecipientRole, false, ""),
@@ -474,7 +478,7 @@ func ValidateRegistry() error {
 		EventCounsellingBookingRescheduled, EventAccountWelcome, EventAccountApprovalPending, EventAccountApproved,
 		EventAccountRejected, EventAccountNewLogin, EventAccountProfileIncomplete, EventAccountAccessGranted,
 		EventAccountAccessRemoved, EventAccountPasswordChanged, EventAccountEmailChanged, EventContentCreatedOwn,
-		EventSystemAnnouncement, EventSystemInquiryReceived, EventSystemInquiryReplied, EventSocialReviewReported,
+		EventSystemAnnouncement, EventSystemInquiryReceived, EventSystemInquiryReplied, EventSupportTicketReply, EventSupportTicketResolved, EventSocialReviewReported,
 		EventModerationForumReport, EventModerationFeedback, EventSystemClaimSubmitted,
 		EventSystemProviderPending, EventSystemInstitutionPending,
 		EventAccountNewDeviceLogin, EventAccountSuspended, EventAccountReinstated,

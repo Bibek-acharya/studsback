@@ -19,7 +19,7 @@ var p1Keys = []string{
 	"content.created_own", "system.announcement",
 	"system.inquiry_received", "social.review_reported", "moderation.forum_report",
 	"moderation.feedback_received", "system.claim_submitted", "system.provider_pending",
-	"system.institution_pending",
+	"system.institution_pending", "support.ticket_reply", "support.ticket_resolved",
 }
 
 // P2 keys from docs/notification-system/06-notification-taxonomy.md (Task 1).
