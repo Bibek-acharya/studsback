@@ -57,6 +57,7 @@ type AwardConfig struct {
 	ReferralReferrer   int64 `json:"referral_referrer"`
 	ReferralReferred   int64 `json:"referral_referred"`
 	ResourceApproved   int64 `json:"resource_approved"`
+	ForumPost          int64 `json:"forum_post"`
 }
 
 // AllowanceConfig is the free-allowance entitlement shape: three per-class
@@ -213,6 +214,7 @@ func DefaultEconomyConfig() EconomyConfig {
 			ReferralReferrer:   60,
 			ReferralReferred:   25,
 			ResourceApproved:   80,
+			ForumPost:          5,
 		},
 		Allowance: AllowanceConfig{
 			DocumentUnlocks: 3,
@@ -301,6 +303,7 @@ func economyAmountFields(cfg EconomyConfig) []amountField {
 		{"awards.referral_referrer", cfg.Awards.ReferralReferrer},
 		{"awards.referral_referred", cfg.Awards.ReferralReferred},
 		{"awards.resource_approved", cfg.Awards.ResourceApproved},
+		{"awards.forum_post", cfg.Awards.ForumPost},
 		{"allowance.document_unlocks", cfg.Allowance.DocumentUnlocks},
 		{"allowance.video_unlocks", cfg.Allowance.VideoUnlocks},
 		{"allowance.mock_test_unlocks", cfg.Allowance.MockTestUnlocks},

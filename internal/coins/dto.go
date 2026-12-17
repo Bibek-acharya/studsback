@@ -58,6 +58,7 @@ type UpdateAwardsRequest struct {
 	ReferralReferrer   *int64 `json:"referral_referrer"`
 	ReferralReferred   *int64 `json:"referral_referred"`
 	ResourceApproved   *int64 `json:"resource_approved"`
+	ForumPost          *int64 `json:"forum_post"`
 }
 
 type UpdateAllowanceRequest struct {
@@ -102,6 +103,7 @@ func applyEconomyConfigUpdate(base EconomyConfig, req UpdateEconomyConfigRequest
 		assignInt64(&out.Awards.ReferralReferrer, a.ReferralReferrer)
 		assignInt64(&out.Awards.ReferralReferred, a.ReferralReferred)
 		assignInt64(&out.Awards.ResourceApproved, a.ResourceApproved)
+		assignInt64(&out.Awards.ForumPost, a.ForumPost)
 	}
 	if al := req.Allowance; al != nil {
 		assignInt64(&out.Allowance.DocumentUnlocks, al.DocumentUnlocks)

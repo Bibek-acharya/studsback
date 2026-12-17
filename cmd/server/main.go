@@ -616,7 +616,8 @@ func main() {
 	feedbackHandler := feedback.NewHandler(feedback.NewService(feedback.NewRepository(db), notificationSvc))
 	supportHandler := support.NewHandler(support.NewService(support.NewRepository(db), notificationSvc))
 
-	forumHandler := forum.NewHandler(forum.NewService(forum.NewRepository(db), notificationSvc))
+	forumSvc := forum.NewService(forum.NewRepository(db), notificationSvc)
+	forumHandler := forum.NewHandler(forumSvc)
 
 	institutionSvc := institution.NewService(institutionRepo, educationRepo, systemSvc, notificationSvc)
 	institutionHandler := institution.NewHandler(institutionSvc, systemSvc)
@@ -676,6 +677,7 @@ func main() {
 	coinsService := coins.NewServiceWithRepository(coinsRepo, coinsConfig, coins.NewVersionStore(db))
 	coinsHandler := coins.NewHandler(coinsService)
 	coinsLedger := coins.NewLedger(coinsRepo, coinsConfig)
+	forumSvc.WithAwarder(coins.NewForumPostAward(coinsLedger))
 	reviewHandler := review.NewHandler(review.NewService(review.NewRepository(db), notificationSvc))
 	scholarshipRepo := scholarship.NewRepository(db)
 	scholarshipSvc := scholarship.NewService(scholarshipRepo, db, systemSvc, notificationSvc)

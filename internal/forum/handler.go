@@ -201,6 +201,10 @@ func (h *Handler) CreateForumPost(c *gin.Context) {
 		return
 	}
 
+	if isStudent(c) {
+		post.CoinsAwarded = h.service.awardPost(userID.(uint), post.ID)
+	}
+
 	response.Success(c, 201, "Post created successfully", post)
 }
 

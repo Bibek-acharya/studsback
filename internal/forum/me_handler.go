@@ -28,6 +28,12 @@ func requireStudentAccount(c *gin.Context) {
 	c.Next()
 }
 
+// isStudent is narrower than requireStudentAccount: admins share the user
+// table but are not paid for posting.
+func isStudent(c *gin.Context) bool {
+	return strings.ToLower(strings.TrimSpace(c.GetString("user_role"))) == "student"
+}
+
 func meError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errDraftNotFound), errors.Is(err, errCommentNotFound), errors.Is(err, errNoCommunity):
@@ -128,6 +134,9 @@ func (h *Handler) PublishDraft(c *gin.Context) {
 	if err != nil {
 		meError(c, err)
 		return
+	}
+	if isStudent(c) {
+		post.CoinsAwarded = h.service.awardPost(getUserID(c), post.ID)
 	}
 	response.Success(c, http.StatusCreated, "Post published", post)
 }

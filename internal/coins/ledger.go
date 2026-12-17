@@ -81,6 +81,8 @@ const (
 	ReasonReferralQualified = "REFERRAL_QUALIFIED"
 	// ReasonResourceApproved pays an uploader when their resource is published.
 	ReasonResourceApproved = "RESOURCE_APPROVED"
+	// ReasonForumPost pays a student for a published forum post, a few times a day.
+	ReasonForumPost = "FORUM_POST"
 	// ReasonResourceUnlock is the single write path for spending. The class
 	// (ref_type) selects the price.
 	ReasonResourceUnlock = "RESOURCE_UNLOCK"
@@ -98,6 +100,7 @@ const (
 	RefVideo         = "video"
 	RefMockTest      = "mock_test"
 	RefUserReferral  = "user_referral"
+	RefForumPost     = "forum_post"
 )
 
 // SpendableBuckets is the set of buckets a spend may draw on. PURCHASED is
@@ -128,6 +131,11 @@ type grantSpec struct {
 // path is live — it just has no server-side producer yet. Whoever adds the first
 // FREE-granting event adds one line here and changes nothing else.
 var grantSpecs = map[string]grantSpec{
+	ReasonForumPost: {
+		amount:     func(c EconomyConfig) int64 { return c.Awards.ForumPost },
+		bucket:     BucketEarned,
+		expiryDays: func(c EconomyConfig) int64 { return c.Expiry.EarnedDays },
+	},
 	ReasonProfileComplete: {
 		amount:     func(c EconomyConfig) int64 { return c.Awards.ProfileInstalment },
 		bucket:     BucketEarned,

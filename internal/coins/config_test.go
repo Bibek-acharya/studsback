@@ -312,7 +312,7 @@ func asValidationError(err error, target **ValidationError) bool {
 func TestEconomyConfigJSONShape(t *testing.T) {
 	const want = `{"prices":{"study_resource":40,"video":90,"mock_test":60},` +
 		`"awards":{"profile_complete":25,"profile_instalment":5,"profile_instalments":5,` +
-		`"referral_referrer":60,"referral_referred":25,"resource_approved":80},` +
+		`"referral_referrer":60,"referral_referred":25,"resource_approved":80,"forum_post":5},` +
 		`"allowance":{"document_unlocks":3,"video_unlocks":1,"mock_test_unlocks":1,"expires_in_days":30},` +
 		`"expiry":{"free_days":30,"earned_days":365,"activity_extend_days":180},` +
 		`"referral":{"monthly_cap":10,"lifetime_coin_cap":600,"hold_days":7},` +

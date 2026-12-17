@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"mime/multipart"
 	"strconv"
 	"strings"
@@ -20,6 +21,31 @@ type Service struct {
 	repo         *Repository
 	notifier     notification.Notifier
 	deleteObject func(key string) error
+	awarder      PostAwarder
+}
+
+// PostAwarder pays a student for a published post and reports the coins paid.
+type PostAwarder interface {
+	GrantForumPost(ctx context.Context, userID, postID uint) (int64, error)
+}
+
+func (s *Service) WithAwarder(a PostAwarder) *Service {
+	s.awarder = a
+	return s
+}
+
+// awardPost never fails a publish: the post already exists, so a coin problem
+// is logged and reported as nothing paid.
+func (s *Service) awardPost(userID, postID uint) int64 {
+	if s.awarder == nil {
+		return 0
+	}
+	paid, err := s.awarder.GrantForumPost(context.Background(), userID, postID)
+	if err != nil {
+		log.Printf("forum: coin award for post %d did not complete: %v", postID, err)
+		return 0
+	}
+	return paid
 }
 
 func NewService(repo *Repository, notifier notification.Notifier) *Service {

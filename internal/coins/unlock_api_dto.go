@@ -352,6 +352,8 @@ func describeReason(reasonCode string, ref *RefDTO) string {
 		return "Referral qualified: " + what
 	case ReasonResourceApproved:
 		return "Resource published: " + what
+	case ReasonForumPost:
+		return "Forum post published"
 	case ReasonGrantReversal:
 		return "Reversed: " + what
 	case ReasonReferralHold:

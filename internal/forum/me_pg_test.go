@@ -2,6 +2,8 @@ package forum
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,7 +19,18 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+type fakeAwarder struct {
+	calls []uint
+	err   error
+}
+
+func (f *fakeAwarder) GrantForumPost(_ context.Context, userID, postID uint) (int64, error) {
+	f.calls = append(f.calls, postID)
+	return 5, f.err
+}
+
 type meEnv struct {
+	svc     *Service
 	t       *testing.T
 	db      *gorm.DB
 	router  *gin.Engine
@@ -55,6 +68,7 @@ func newMeEnv(t *testing.T) *meEnv {
 
 	svc := NewService(NewRepository(db), nil)
 	svc.deleteObject = func(string) error { return nil }
+	e.svc = svc
 	gin.SetMode(gin.TestMode)
 	e.router = gin.New()
 	auth := func(c *gin.Context) {
@@ -321,5 +335,50 @@ func TestDraftImageIsKeptAlive(t *testing.T) {
 	ref, err := NewRepository(e.db).MediaReferenced("forum/a.jpg")
 	if err != nil || !ref {
 		t.Fatalf("ref %v err %v", ref, err)
+	}
+}
+
+func TestPublishingAwardsStudents(t *testing.T) {
+	e := newMeEnv(t)
+	f := &fakeAwarder{}
+	e.svc.WithAwarder(f)
+	code, data := e.student("POST", "/posts", map[string]any{"title": "paid post"})
+	if code != 201 || data["coins_awarded"] != float64(5) {
+		t.Fatalf("direct: %d %v", code, data)
+	}
+	_, draft := e.student("POST", "/me/drafts", map[string]any{"title": "paid draft"})
+	if len(f.calls) != 1 {
+		t.Fatalf("saving a draft called the awarder")
+	}
+	code, data = e.student("POST", fmt.Sprintf("/me/drafts/%d/publish", int(draft["id"].(float64))), nil)
+	if code != 201 || data["coins_awarded"] != float64(5) || len(f.calls) != 2 {
+		t.Fatalf("publish: %d %v calls %v", code, data, f.calls)
+	}
+	e.student("PUT", fmt.Sprintf("/posts/%d", int(data["id"].(float64))), map[string]any{"title": "edited"})
+	if len(f.calls) != 2 {
+		t.Fatalf("editing called the awarder")
+	}
+}
+
+func TestPublishingDoesNotAwardOtherAccountTypes(t *testing.T) {
+	e := newMeEnv(t)
+	f := &fakeAwarder{}
+	e.svc.WithAwarder(f)
+	for _, role := range []string{"institution", "scholarship_provider", "admin", "superadmin", ""} {
+		if code, _ := e.do(1, role, "POST", "/posts", map[string]any{"title": "post"}); code != 201 {
+			t.Fatalf("%q: %d", role, code)
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("awarder called %v", f.calls)
+	}
+}
+
+func TestAwardFailureDoesNotFailThePublish(t *testing.T) {
+	e := newMeEnv(t)
+	e.svc.WithAwarder(&fakeAwarder{err: errors.New("ledger down")})
+	code, data := e.student("POST", "/posts", map[string]any{"title": "still posts"})
+	if code != 201 || data["coins_awarded"] != nil {
+		t.Fatalf("%d %v", code, data)
 	}
 }
