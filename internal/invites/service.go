@@ -120,9 +120,30 @@ func (s *Service) sender(ctx context.Context, userID uint) (sender, error) {
 }
 
 func (s *Service) enqueue(from sender, to, note string, now time.Time) error {
-	token := s.deps.Tokens.Sign(s.deps.Tokens.EmailHash(to), now)
+	token := s.deps.Tokens.Sign(s.suppressionHash(to), now)
 	subject, body := buildEmail(from.firstName, note, from.link, from.frontendURL+"/invite/opt-out?token="+url.QueryEscape(token))
 	return s.deps.Enqueue(to, subject, body)
+}
+
+// suppressionHash is what an opt-out suppresses: the mailbox, not one spelling
+// of its address.
+func (s *Service) suppressionHash(email string) string {
+	return s.deps.Tokens.EmailHash(MailboxKey(email))
+}
+
+// mayMail reports whether mail to email is allowed by the opt-out list and the
+// per-mailbox cap. It takes the mailbox lock, which holds until tx ends.
+func (s *Service) mayMail(tx *gorm.DB, email string, now time.Time) (bool, error) {
+	key := MailboxKey(email)
+	if err := lockMailbox(tx, key); err != nil {
+		return false, err
+	}
+	suppressed, err := isSuppressed(tx, s.suppressionHash(email))
+	if err != nil || suppressed {
+		return false, err
+	}
+	atCap, err := mailboxAtCap(tx, key, now)
+	return err == nil && !atCap, err
 }
 
 // locked runs fn in a transaction holding the referrer's lock. The request's
@@ -207,11 +228,22 @@ func (s *Service) sendOne(ctx context.Context, userID uint, from sender, email, 
 	out := outcomeSent
 	err := s.locked(ctx, userID, func(tx *gorm.DB) error {
 		now := s.deps.Now().UTC()
-		existing, err := activeInvite(tx, userID, email)
+		key := MailboxKey(email)
+		existing, err := activeInvite(tx, userID, key)
 		if err != nil {
 			return err
 		}
 		if existing != nil && !expired(*existing, now) {
+			out = outcomeAlreadyInvited
+			return nil
+		}
+		// Counted on the ledger, so cancelling and inviting again does not
+		// reset the cooldown or the cap.
+		history, err := historyFor(tx, userID, now, key)
+		if err != nil {
+			return err
+		}
+		if h := history[key]; h.count >= MaxSends || h.coolingDown(now) {
 			out = outcomeAlreadyInvited
 			return nil
 		}
@@ -220,11 +252,11 @@ func (s *Service) sendOne(ctx context.Context, userID uint, from sender, email, 
 		if err := checkQuota(tx, userID, now); err != nil {
 			return err
 		}
-		suppressed, err := isSuppressed(tx, s.deps.Tokens.EmailHash(email))
+		allowed, err := s.mayMail(tx, email, now)
 		if err != nil {
 			return err
 		}
-		if suppressed {
+		if !allowed {
 			out = outcomeSkipped
 			return nil
 		}
@@ -236,6 +268,7 @@ func (s *Service) sendOne(ctx context.Context, userID uint, from sender, email, 
 		inv := &Invite{
 			ReferrerUserID:  userID,
 			EmailNormalized: email,
+			MailboxKey:      key,
 			Note:            note,
 			Status:          StatusPending,
 			SendCount:       1,
@@ -246,7 +279,7 @@ func (s *Service) sendOne(ctx context.Context, userID uint, from sender, email, 
 		if err := tx.Create(inv).Error; err != nil {
 			return err
 		}
-		if err := recordSend(tx, inv, now); err != nil {
+		if err := recordSend(tx, inv, now, true); err != nil {
 			return err
 		}
 		// Last, so everything that can refuse has refused before mail leaves.
@@ -265,9 +298,18 @@ func (s *Service) List(ctx context.Context, userID uint) ([]InviteView, error) {
 		return nil, err
 	}
 	now := s.deps.Now().UTC()
+	keys := make([]string, 0, len(rows))
+	for _, inv := range rows {
+		keys = append(keys, inv.MailboxKey)
+	}
+	history, err := historyFor(s.db.WithContext(ctx), userID, now, keys...)
+	if err != nil {
+		logFailure("list history", userID, err)
+		return nil, err
+	}
 	out := make([]InviteView, 0, len(rows))
 	for _, inv := range rows {
-		out = append(out, viewOf(inv, now))
+		out = append(out, viewOf(inv, history[inv.MailboxKey], now))
 	}
 	return out, nil
 }
@@ -291,20 +333,25 @@ func (s *Service) Resend(ctx context.Context, userID, id uint) (*InviteView, err
 		if err != nil {
 			return err
 		}
+		history, err := historyFor(tx, userID, now, inv.MailboxKey)
+		if err != nil {
+			return err
+		}
+		hist := history[inv.MailboxKey]
 		switch {
 		case inv.Status != StatusPending:
 			return errNotPending
 		case expired(*inv, now):
 			return errExpired
-		case inv.SendCount >= MaxSends:
+		case inv.SendCount >= MaxSends || hist.count >= MaxSends:
 			return errMaxSends
-		case now.Sub(inv.LastSentAt) < ResendCooldown:
+		case now.Sub(inv.LastSentAt) < ResendCooldown || hist.coolingDown(now):
 			return errCooldown
 		}
 		if err := checkQuota(tx, userID, now); err != nil {
 			return err
 		}
-		suppressed, err := isSuppressed(tx, s.deps.Tokens.EmailHash(inv.EmailNormalized))
+		allowed, err := s.mayMail(tx, inv.EmailNormalized, now)
 		if err != nil {
 			return err
 		}
@@ -313,13 +360,13 @@ func (s *Service) Resend(ctx context.Context, userID, id uint) (*InviteView, err
 		if err := tx.Model(inv).Updates(map[string]any{"send_count": inv.SendCount, "last_sent_at": now}).Error; err != nil {
 			return err
 		}
-		if err := recordSend(tx, inv, now); err != nil {
+		if err := recordSend(tx, inv, now, allowed); err != nil {
 			return err
 		}
-		view = viewOf(*inv, now)
-		// A suppressed address gets no mail, but the resend is recorded like
-		// any other so the sender cannot tell that the recipient opted out.
-		if suppressed {
+		view = viewOf(*inv, sendHistory{count: hist.count + 1, last: now}, now)
+		// A suppressed or over-cap mailbox gets no mail, but the resend is
+		// recorded like any other so the sender cannot tell the difference.
+		if !allowed {
 			return nil
 		}
 		if err := s.enqueue(from, inv.EmailNormalized, inv.Note, now); err != nil {

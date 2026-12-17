@@ -31,14 +31,15 @@ type env struct {
 	db *gorm.DB
 	r  *gin.Engine
 
-	mu         sync.Mutex
-	now        time.Time
-	mails      []sentMail
-	enqueueErr error
-	queueReady bool
-	link       string
-	linkErr    error
-	reqs       atomic.Int64
+	mu           sync.Mutex
+	now          time.Time
+	mails        []sentMail
+	enqueueErr   error
+	enqueueDelay time.Duration
+	queueReady   bool
+	link         string
+	linkErr      error
+	reqs         atomic.Int64
 }
 
 func newEnv(t *testing.T) *env {
@@ -68,6 +69,7 @@ func newEnv(t *testing.T) *env {
 		FirstName: func(context.Context, uint) (string, error) { return "Asha", nil },
 		OwnEmail:  func(context.Context, uint) (string, error) { return "Me@School.test", nil },
 		Enqueue: func(to, subject, html string) error {
+			time.Sleep(e.enqueueDelay)
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if e.enqueueErr != nil {
@@ -196,7 +198,7 @@ func (e *env) counts(invites, sends int64, mails int) {
 func (e *env) seedSends(user uint, n int, age time.Duration) {
 	e.t.Helper()
 	for i := 0; i < n; i++ {
-		if err := e.db.Create(&InviteSend{InviteID: 999999, ReferrerUserID: user, SentAt: e.now.Add(-age)}).Error; err != nil {
+		if err := e.db.Create(&InviteSend{InviteID: 999999, ReferrerUserID: user, MailboxKey: "seed@seed.test", SentAt: e.now.Add(-age)}).Error; err != nil {
 			e.t.Fatal(err)
 		}
 	}
@@ -385,17 +387,180 @@ func TestResendRespectsLimit(t *testing.T) {
 
 func TestCancelThenReinviteStillCounts(t *testing.T) {
 	e := newEnv(t)
-	e.seedSends(1, 18, time.Hour)
+	e.seedSends(1, 98, 10*24*time.Hour)
 	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
 	if rep := e.cancel(1, 1); rep.code != 200 {
 		t.Fatalf("cancel: %d %s", rep.code, rep.body)
 	}
+	e.advance(25 * time.Hour)
 	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
-	e.counts(2, 20, 2)
+	e.counts(2, 100, 2)
 	if rep := e.cancel(1, 2); rep.code != 200 {
 		t.Fatalf("cancel: %d %s", rep.code, rep.body)
 	}
-	e.refused(e.send(1, "", "bob@x.com"), 429, "daily_limit")
+	e.advance(25 * time.Hour)
+	e.refused(e.send(1, "", "bob@x.com"), 429, "monthly_limit")
+}
+
+func TestImmediateReinviteAfterCancelSendsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
+	for i := 0; i < 5; i++ {
+		if rep := e.cancel(1, 1); i == 0 && rep.code != 200 {
+			t.Fatalf("cancel: %d %s", rep.code, rep.body)
+		}
+		e.sent(e.send(1, "", "bob@x.com"), SendResult{AlreadyInvited: []string{"bob@x.com"}})
+	}
+	e.advance(23 * time.Hour)
+	e.sent(e.send(1, "", "bob+again@x.com"), SendResult{AlreadyInvited: []string{"bob+again@x.com"}})
+	e.counts(1, 1, 1)
+}
+
+func TestFourthSendThroughCancelCyclesSendsNothing(t *testing.T) {
+	e := newEnv(t)
+	for i := uint(1); i <= 3; i++ {
+		e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
+		if rep := e.cancel(1, i); rep.code != 200 {
+			t.Fatalf("cancel %d: %d %s", i, rep.code, rep.body)
+		}
+		e.advance(25 * time.Hour)
+	}
+	e.sent(e.send(1, "", "bob@x.com"), SendResult{AlreadyInvited: []string{"bob@x.com"}})
+	e.counts(3, 3, 3)
+	// once the sends have aged out of the 30 days the address is open again
+	e.advance(31 * 24 * time.Hour)
+	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
+}
+
+func TestResendCountsSendsOfCancelledRows(t *testing.T) {
+	e := newEnv(t)
+	for i := uint(1); i <= 2; i++ {
+		e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
+		if rep := e.cancel(1, i); rep.code != 200 {
+			t.Fatalf("cancel %d: %d %s", i, rep.code, rep.body)
+		}
+		e.advance(25 * time.Hour)
+	}
+	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
+	e.advance(25 * time.Hour)
+	rep := e.do(1, "GET", basePath, nil)
+	if !strings.Contains(string(rep.body), `"can_resend":false`) {
+		t.Fatalf("list offers a resend that would be refused: %s", rep.body)
+	}
+	e.refused(e.resend(1, 3), 409, "max_sends")
+	e.counts(3, 3, 3)
+}
+
+func TestSubAddressesAreOneMailboxForAlreadyInvited(t *testing.T) {
+	e := newEnv(t)
+	e.sent(e.send(1, "", "victim@gmail.com"), SendResult{Sent: 1})
+	e.advance(25 * time.Hour)
+	e.sent(e.send(1, "", "victim+1@gmail.com", "v.ictim@googlemail.com"),
+		SendResult{AlreadyInvited: []string{"victim+1@gmail.com", "v.ictim@googlemail.com"}})
+	e.counts(1, 1, 1)
+	e.sent(e.send(1, "", "vic.tim@x.com", "victim@x.com"), SendResult{Sent: 2})
+}
+
+func TestUniqueIndexIsOnMailboxKey(t *testing.T) {
+	e := newEnv(t)
+	row := func(addr string) error {
+		return e.db.Create(&Invite{ReferrerUserID: 1, EmailNormalized: addr, MailboxKey: MailboxKey(addr), Status: StatusPending}).Error
+	}
+	if err := row("victim@gmail.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := row("v.ictim+2@googlemail.com"); err == nil {
+		t.Fatal("a second non-cancelled row for the same mailbox was accepted")
+	}
+}
+
+func TestSuppressionCoversSubAddresses(t *testing.T) {
+	e := newEnv(t)
+	e.db.Create(&Suppression{EmailHash: NewTokens([]byte("test-secret")).EmailHash("victim@gmail.com")})
+	e.sent(e.send(1, "", "victim+1@gmail.com"), SendResult{Skipped: 1})
+	e.sent(e.send(2, "", "v.ictim@googlemail.com"), SendResult{Skipped: 1})
+	e.counts(0, 0, 0)
+	e.sent(e.send(3, "", "v.ictim@x.com"), SendResult{Sent: 1})
+}
+
+func TestOptOutTokenSignsTheMailboxHash(t *testing.T) {
+	e := newEnv(t)
+	e.sent(e.send(1, "", "v.ictim+tag@googlemail.com"), SendResult{Sent: 1})
+	m := e.mails[0]
+	if m.to != "v.ictim+tag@googlemail.com" {
+		t.Fatalf("delivered to %q, want the typed address", m.to)
+	}
+	_, rest, _ := strings.Cut(m.html, "token=")
+	token, _, _ := strings.Cut(rest, `"`)
+	tk := NewTokens([]byte("test-secret"))
+	if hash, ok := tk.Verify(token, e.now); !ok || hash != tk.EmailHash("victim@gmail.com") {
+		t.Fatalf("token %q carries %q, %v", token, hash, ok)
+	}
+	if rep := e.do(1, "GET", basePath, nil); !strings.Contains(string(rep.body), `"email":"v.ictim+tag@googlemail.com"`) {
+		t.Fatalf("list does not show the typed address: %s", rep.body)
+	}
+}
+
+func TestPerMailboxCapAcrossReferrers(t *testing.T) {
+	e := newEnv(t)
+	for u := uint(1); u <= 5; u++ {
+		e.sent(e.send(u, "", fmt.Sprintf("victim+%d@gmail.com", u)), SendResult{Sent: 1})
+	}
+	e.sent(e.send(6, "", "victim@gmail.com"), SendResult{Skipped: 1})
+	e.counts(5, 5, 5)
+	// a resend over the cap looks like any resend and mails nothing
+	e.advance(25 * time.Hour)
+	rep := e.resend(1, 1)
+	var out struct {
+		Data InviteView `json:"data"`
+	}
+	if err := json.Unmarshal(rep.body, &out); err != nil || rep.code != 200 || !out.Data.LastSentAt.Equal(e.now) || out.Data.CanResend {
+		t.Fatalf("resend: %d %s", rep.code, rep.body)
+	}
+	e.counts(5, 6, 5)
+	// another mailbox is unaffected
+	e.sent(e.send(6, "", "someone@else.test"), SendResult{Sent: 1})
+	// the window rolls, and the unmailed resend did not extend it
+	e.advance(29*24*time.Hour + time.Second)
+	e.sent(e.send(7, "", "victim@gmail.com"), SendResult{Sent: 1})
+}
+
+func TestResendsCountTowardThePerMailboxCap(t *testing.T) {
+	e := newEnv(t)
+	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})
+	e.advance(25 * time.Hour)
+	if rep := e.resend(1, 1); rep.code != 200 {
+		t.Fatalf("resend: %d %s", rep.code, rep.body)
+	}
+	for u := uint(2); u <= 4; u++ {
+		e.sent(e.send(u, "", "bob@x.com"), SendResult{Sent: 1})
+	}
+	e.sent(e.send(5, "", "bob@x.com"), SendResult{Skipped: 1})
+}
+
+func TestConcurrentSendsAtThePerMailboxCap(t *testing.T) {
+	e := newEnv(t)
+	for u := uint(1); u <= 4; u++ {
+		e.sent(e.send(u, "", "victim@gmail.com"), SendResult{Sent: 1})
+	}
+	// Hold every mail in the queue call long enough for unserialised
+	// transactions to overlap.
+	e.enqueueDelay = 30 * time.Millisecond
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for u := uint(10); u < 18; u++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if rep := e.send(u, "", fmt.Sprintf("victim+%d@gmail.com", u)); rep.code != 200 {
+				t.Errorf("user %d: %d %s", u, rep.code, rep.body)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	e.counts(5, 5, 5)
 }
 
 func TestResendCooldownAndMaxSends(t *testing.T) {

@@ -36,7 +36,9 @@ func expired(inv Invite, now time.Time) bool {
 	return inv.Status == StatusPending && !now.Before(inv.ExpiresAt)
 }
 
-func viewOf(inv Invite, now time.Time) InviteView {
+// viewOf renders inv; hist is its sender's history with its mailbox, which
+// can refuse a resend that the row alone would allow.
+func viewOf(inv Invite, hist sendHistory, now time.Time) InviteView {
 	v := InviteView{
 		ID:               inv.ID,
 		Email:            inv.EmailNormalized,
@@ -53,6 +55,7 @@ func viewOf(inv Invite, now time.Time) InviteView {
 		v.Status = StatusExpired
 	}
 	v.CanResend = v.Status == StatusPending && inv.SendCount < MaxSends &&
-		now.Sub(inv.LastSentAt) >= ResendCooldown
+		now.Sub(inv.LastSentAt) >= ResendCooldown &&
+		hist.count < MaxSends && !hist.coolingDown(now)
 	return v
 }

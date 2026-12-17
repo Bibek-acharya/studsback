@@ -6,17 +6,28 @@ import (
 	"unicode"
 )
 
-const maxFirstNameRunes = 60
+const maxFirstNameRunes = 30
 
-// cleanName makes a stored first name safe for a mail header: control
-// characters (CR and LF above all) become spaces and the length is capped.
+// cleanName decides what of a stored first name may appear in the subject and
+// body. The name is chosen by the sender, so anything but letters, combining
+// marks, spaces, apostrophes and hyphens (a URL, a domain, a bidi override,
+// CR or LF) replaces the whole name.
 func cleanName(name string) string {
-	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == ' ' || r == ' ' {
-			return ' '
+	hasLetter := false
+	for _, r := range name {
+		switch {
+		case unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
+			return "A friend"
+		case unicode.IsLetter(r):
+			hasLetter = true
+		case unicode.IsMark(r), r == ' ', r == '\'', r == '-':
+		default:
+			return "A friend"
 		}
-		return r
-	}, name)
+	}
+	if !hasLetter {
+		return "A friend"
+	}
 	name = strings.Join(strings.Fields(name), " ")
 	if runes := []rune(name); len(runes) > maxFirstNameRunes {
 		name = strings.TrimSpace(string(runes[:maxFirstNameRunes]))

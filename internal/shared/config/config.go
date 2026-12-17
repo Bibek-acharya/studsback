@@ -21,7 +21,9 @@ type Config struct {
 	DBSSLMode  string
 
 	JWTSecret string
-	JWTExpiry string
+	// InviteSecret keys invite opt-out tokens and suppression hashes; empty means use JWTSecret.
+	InviteSecret string
+	JWTExpiry    string
 
 	SuperAdminEmail    string
 	SuperAdminPassword string
@@ -175,6 +177,7 @@ func Load() {
 		DBPassword:         getEnv("DB_PASSWORD", "studsphere_pass"),
 		DBName:             getEnv("DB_NAME", "studsphere"),
 		JWTSecret:          getEnv("JWT_SECRET", "your-secret-key"),
+		InviteSecret:       getEnv("INVITE_SECRET", ""),
 		JWTExpiry:          getEnv("JWT_EXPIRY", "24h"),
 		GinMode:            getEnv("GIN_MODE", "debug"),
 		SuperAdminEmail:    getEnv("SUPER_ADMIN_EMAIL", "admin@studsphere.com"),

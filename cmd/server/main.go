@@ -112,7 +112,7 @@ func (a *profileCompletionAdapter) ProfileComplete(ctx context.Context, userID u
 
 // inviteDeps wires internal/invites to the accounts table, the referral link
 // and the mail queue.
-func inviteDeps(db *gorm.DB, referrals *coins.ReferralAPI, jwtSecret, frontendURL string) invites.Deps {
+func inviteDeps(db *gorm.DB, referrals *coins.ReferralAPI, secret, frontendURL string) invites.Deps {
 	userColumn := func(query string) func(context.Context, uint) (string, error) {
 		return func(ctx context.Context, userID uint) (string, error) {
 			var values []string
@@ -126,7 +126,7 @@ func inviteDeps(db *gorm.DB, referrals *coins.ReferralAPI, jwtSecret, frontendUR
 		}
 	}
 	// Derived, so invite hashes and opt-out tokens never share a key with sessions.
-	mac := hmac.New(sha256.New, []byte(jwtSecret))
+	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte("studsphere/invites/secret/v1"))
 	return invites.Deps{
 		Link:        referrals.LinkForUser,
@@ -1094,15 +1094,18 @@ func main() {
 	switch {
 	case config.IsSQLite:
 		logger.Warn("Email invites need PostgreSQL; invite routes not registered")
-	case config.AppConfig.JWTSecret == "":
-		logger.Error("JWT secret is empty; invite routes not registered")
 	default:
+		secret, ok := invites.ResolveSecret(config.AppConfig.InviteSecret, config.AppConfig.JWTSecret)
+		if !ok {
+			logger.Error("Neither INVITE_SECRET nor JWT_SECRET is set to a non-default value; invite routes not registered")
+			break
+		}
 		if err := invites.EnsureSchema(db); err != nil {
 			logger.Error("Failed to migrate invite tables; invite routes not registered", "error", err)
 			break
 		}
 		invites.RegisterRoutes(router, authMW, invites.NewHandler(invites.NewService(db,
-			inviteDeps(db, referralAPI, config.AppConfig.JWTSecret, config.AppConfig.FrontendURL))))
+			inviteDeps(db, referralAPI, secret, config.AppConfig.FrontendURL))))
 	}
 
 	// Mock tests: separate domain with nested questions/options. Browsing is

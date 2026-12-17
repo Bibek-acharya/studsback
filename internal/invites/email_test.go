@@ -51,3 +51,39 @@ func TestEmailContainsLinkAndOptOut(t *testing.T) {
 		t.Error("empty note rendered a quote")
 	}
 }
+
+func TestEmailFirstNameAllowlist(t *testing.T) {
+	for _, bad := range []string{
+		"Security alert: verify at studsphere-login.com",
+		"https://evil.test/x",
+		"studsphere-login.com",
+		"Asha\u202egro.live",
+		"Asha\u200b",
+		"Asha\nBcc",
+		"<b>Asha</b>",
+		"Asha123",
+		"---",
+	} {
+		subject, body := buildEmail(bad, "", "https://s.test/r/ABC", "https://s.test/o")
+		if subject != "A friend invited you to StudSphere" {
+			t.Errorf("%q: subject = %q", bad, subject)
+		}
+		for _, leak := range []string{"evil.test", "studsphere-login", "\u202e", "gro.live"} {
+			if strings.Contains(body, leak) {
+				t.Errorf("%q: body contains %q", bad, leak)
+			}
+		}
+	}
+	for in, want := range map[string]string{
+		"\u0906\u0936\u093e":    "\u0906\u0936\u093e",
+		"O'Neil":                "O&#39;Neil",
+		"Anne-Marie":            "Anne-Marie",
+		"  Ram   Bahadur ":      "Ram Bahadur",
+		strings.Repeat("a", 45): strings.Repeat("a", 30),
+	} {
+		subject, body := buildEmail(in, "", "l", "o")
+		if strings.HasPrefix(subject, "A friend") || !strings.Contains(body, want+" thinks you might like") {
+			t.Errorf("%q: subject %q, body lacks %q", in, subject, want)
+		}
+	}
+}

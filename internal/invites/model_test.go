@@ -25,7 +25,7 @@ func TestEnsureSchema(t *testing.T) {
 	}
 
 	row := func(referrer uint, status string) error {
-		return db.Create(&Invite{ReferrerUserID: referrer, EmailNormalized: "a@x.com", Status: status}).Error
+		return db.Create(&Invite{ReferrerUserID: referrer, EmailNormalized: "a@x.com", MailboxKey: "a@x.com", Status: status}).Error
 	}
 	if err := row(1, StatusCancelled); err != nil {
 		t.Fatal(err)
