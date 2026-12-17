@@ -995,6 +995,7 @@ func main() {
 	auth.RegisterRoutes(router, authMW, roleMW, authHandler)
 	college.RegisterRoutes(router, authMW, roleMW, collegeHandler)
 	counselling.RegisterRoutes(router, authMW, roleMW, counsellingHandler)
+	counselling.RegisterSessionRoutes(router, authMW, counselling.NewSessionsHandler(db, notificationSvc))
 	studentdashboard.RegisterApplicationRoutes(router, authMW, studentdashboard.NewApplicationsHandler(db, notificationSvc))
 	education.RegisterRoutes(router, authMW, roleMW, educationHandler)
 	feedback.RegisterRoutes(router, authMW, roleMW, feedbackHandler)

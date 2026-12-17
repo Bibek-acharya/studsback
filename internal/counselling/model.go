@@ -23,4 +23,16 @@ type CounsellingBooking struct {
 	StudentEmail     string         `gorm:"not null" json:"student_email"`
 	StudentNotes     string         `gorm:"type:text" json:"student_notes"`
 	Status           string         `gorm:"type:varchar(20);not null;default:'pending'" json:"status"`
+
+	// Added for the student counselling page and the staff queue. Excluded from
+	// JSON by default: the link must only be serialised once a session is
+	// confirmed, which the handlers decide.
+	Topic           string `gorm:"type:varchar(120);not null;default:''" json:"-"`
+	MeetingLink     string `gorm:"type:text;not null;default:''" json:"-"`
+	Venue           string `gorm:"type:text;not null;default:''" json:"-"`
+	StaffNotes      string `gorm:"type:text;not null;default:''" json:"-"`
+	CancelReason    string `gorm:"type:text;not null;default:''" json:"-"`
+	DeclineReason   string `gorm:"type:text;not null;default:''" json:"-"`
+	Rating          int    `gorm:"not null;default:0" json:"-"`
+	CalendarEventID *uint  `json:"-"`
 }

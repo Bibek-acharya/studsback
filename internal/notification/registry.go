@@ -39,6 +39,9 @@ const (
 	EventCounsellingBookingConfirmed   = "counselling.booking_confirmed"
 	EventCounsellingBookingCancelled   = "counselling.booking_cancelled"
 	EventCounsellingBookingRescheduled = "counselling.booking_rescheduled"
+	EventCounsellingBookingDeclined    = "counselling.booking_declined"
+	EventCounsellingBookingCompleted   = "counselling.booking_completed"
+	EventCounsellingRequestChanged     = "counselling.request_changed"
 	EventAccountWelcome                = "account.welcome"
 	EventAccountApprovalPending        = "account.approval_pending"
 	EventAccountApproved               = "account.approved"
@@ -182,6 +185,9 @@ var Registry = map[string]EventDef{
 	EventCounsellingBookingCreated:     ev(EventCounsellingBookingCreated, "counselling", PriorityNormal, "New Counselling Booking", "{{if .student_name}}{{.student_name}} requested a session{{else}}A new session was requested{{end}}{{if .when}} on {{.when}}{{end}}.", "", RecipientExplicit, false, ""),
 	EventCounsellingBookingConfirmed:   ev(EventCounsellingBookingConfirmed, "counselling", PriorityNormal, "Counselling Confirmed", "Your counselling session was confirmed.", "/user/dashboard", RecipientExplicit, true, ""),
 	EventCounsellingBookingCancelled:   ev(EventCounsellingBookingCancelled, "counselling", PriorityCritical, "Counselling Cancelled", "Your counselling session was cancelled.", "/user/dashboard", RecipientExplicit, true, ""),
+	EventCounsellingBookingDeclined:    ev(EventCounsellingBookingDeclined, "counselling", PriorityNormal, "Counselling Request Declined", "We couldn't schedule your counselling session. Open it to see why.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCounsellingBookingCompleted:   ev(EventCounsellingBookingCompleted, "counselling", PriorityNormal, "Counselling Session Completed", "Your counselling session is marked as completed. You can read the notes and rate it.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCounsellingRequestChanged:     ev(EventCounsellingRequestChanged, "counselling", PriorityNormal, "Counselling Request Updated", "A student {{.change}} a counselling session ({{.when}}).", "", RecipientExplicit, false, ""),
 	EventCounsellingBookingRescheduled: ev(EventCounsellingBookingRescheduled, "counselling", PriorityCritical, "Counselling Rescheduled", "Your counselling session was moved{{if .when}} to {{.when}}{{end}}.", "/user/dashboard", RecipientExplicit, true, ""),
 	EventAccountWelcome:                ev(EventAccountWelcome, "account", PriorityNormal, "Welcome to StudsSphere", "Your account is ready.", "/user/dashboard", RecipientExplicit, true, "welcome"),
 	EventAccountApprovalPending:        ev(EventAccountApprovalPending, "account", PriorityNormal, "StudSphere — Application Received", "Hi {{.name}}, we received your {{.kind}} registration. Our team will review it and email you the decision.", "", RecipientExplicit, true, ""),
