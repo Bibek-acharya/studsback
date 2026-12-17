@@ -17,12 +17,13 @@ import (
 )
 
 type Service struct {
-	repo     *Repository
-	notifier notification.Notifier
+	repo         *Repository
+	notifier     notification.Notifier
+	deleteObject func(key string) error
 }
 
 func NewService(repo *Repository, notifier notification.Notifier) *Service {
-	return &Service{repo: repo, notifier: notifier}
+	return &Service{repo: repo, notifier: notifier, deleteObject: storage.DeleteObject}
 }
 
 func (s *Service) GetForumCommunities(currentUserID uint) ([]CommunityResponse, error) {
@@ -131,16 +132,15 @@ func (s *Service) DeleteForumCommunity(communityID uint) error {
 	}
 
 	for _, post := range posts {
-		s.deletePostFile(post.ImageURL)
-		s.deletePostFile(post.VideoURL)
-
 		s.repo.DeleteCommentsByPostID(post.ID)
 		s.repo.DeleteVotesByPostID(post.ID)
 		s.repo.DeleteSavesByPostID(post.ID)
 		s.repo.DeletePollVotesByPostID(post.ID)
 		s.repo.DeleteReportsByPostID(post.ID)
 		s.repo.DeleteNotInterestedByPostID(post.ID)
-		s.repo.HardDeletePost(post.ID)
+		if err := s.repo.HardDeletePost(post.ID); err == nil {
+			s.deletePostFiles(post)
+		}
 	}
 
 	if err := s.repo.DeleteMembersByCommunityID(communityID); err != nil {
@@ -152,17 +152,6 @@ func (s *Service) DeleteForumCommunity(communityID uint) error {
 	}
 
 	return nil
-}
-
-func (s *Service) deletePostFile(url string) {
-	if url == "" {
-		return
-	}
-	filename := strings.TrimPrefix(url, "/uploads/")
-	if filename == url || filename == "" {
-		return
-	}
-	storage.DeleteObject(filename)
 }
 
 func (s *Service) JoinForumCommunity(communityID uint, userID uint) (*CommunityResponse, error) {
@@ -510,8 +499,6 @@ func (s *Service) DeleteForumPost(postID uint, userID uint) error {
 		return errors.New("you can only delete your own posts")
 	}
 
-	s.deletePostFile(post.ImageURL)
-	s.deletePostFile(post.VideoURL)
 	s.repo.DeleteCommentsByPostID(post.ID)
 	s.repo.DeleteVotesByPostID(post.ID)
 	s.repo.DeleteSavesByPostID(post.ID)
@@ -522,6 +509,7 @@ func (s *Service) DeleteForumPost(postID uint, userID uint) error {
 	if err := s.repo.DeletePost(post); err != nil {
 		return errors.New("failed to delete post")
 	}
+	s.deletePostFiles(*post)
 
 	return nil
 }
@@ -531,9 +519,6 @@ func (s *Service) AdminDeleteForumPost(postID uint) error {
 	if err != nil {
 		return errors.New("post not found")
 	}
-
-	s.deletePostFile(post.ImageURL)
-	s.deletePostFile(post.VideoURL)
 
 	s.repo.DeleteCommentsByPostID(post.ID)
 	s.repo.DeleteVotesByPostID(post.ID)
@@ -545,6 +530,7 @@ func (s *Service) AdminDeleteForumPost(postID uint) error {
 	if err := s.repo.HardDeletePost(post.ID); err != nil {
 		return errors.New("failed to delete post")
 	}
+	s.deletePostFiles(*post)
 
 	_ = s.notifier.Notify(context.Background(), notification.NotifyRequest{
 		EventKey:   notification.EventSocialForumModerated,
