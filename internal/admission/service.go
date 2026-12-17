@@ -112,7 +112,7 @@ func (s *Service) Update(id uint, userID uint, userRole string, req UpdateAdmiss
 		return nil, errors.New("admission not found")
 	}
 
-	if admission.UserID != nil && *admission.UserID != userID {
+	if admission.UserID == nil || *admission.UserID != userID {
 		if userRole != "admin" && userRole != "super_admin" {
 			return nil, errors.New("you can only update your own admissions")
 		}
@@ -176,7 +176,7 @@ func (s *Service) Delete(id uint, userID uint) error {
 		return errors.New("admission not found")
 	}
 
-	if admission.UserID != nil && *admission.UserID != userID {
+	if admission.UserID == nil || *admission.UserID != userID {
 		return errors.New("you can only delete your own admissions")
 	}
 

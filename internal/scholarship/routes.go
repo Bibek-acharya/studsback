@@ -38,10 +38,10 @@ func RegisterRoutes(r *gin.Engine, authMW gin.HandlerFunc, h *Handler) {
 		protected := v1.Group("")
 		protected.Use(authMW)
 		{
-			protected.GET("/scholarships/my-applications", h.GetMyApplications)
-			protected.GET("/scholarships/applications/:id", h.GetApplication)
-			protected.PUT("/scholarships/applications/:id", h.UpdateApplication)
-			protected.DELETE("/scholarships/applications/:id", h.DeleteApplication)
+			protected.GET("/scholarships/my-applications", requireApplicantAccount, h.GetMyApplications)
+			protected.GET("/scholarships/applications/:id", requireApplicantAccount, h.GetApplication)
+			protected.PUT("/scholarships/applications/:id", requireApplicantAccount, h.UpdateApplication)
+			protected.DELETE("/scholarships/applications/:id", requireApplicantAccount, h.DeleteApplication)
 			protected.GET("/profile/recommendation-context", h.GetRecommendationContext)
 		}
 

@@ -46,11 +46,11 @@ func RegisterRoutes(r *gin.Engine, authMW gin.HandlerFunc, h *Handler) {
 		protected := v1.Group("")
 		protected.Use(authMW)
 		{
-			protected.POST("/admissions", h.Create)
-			protected.GET("/admissions/my", h.GetMyAdmissions)
-			protected.GET("/admissions/:id", h.GetMyAdmissionByID)
-			protected.PUT("/admissions/:id", h.Update)
-			protected.DELETE("/admissions/:id", h.Delete)
+			protected.POST("/admissions", requireApplicantAccount, h.Create)
+			protected.GET("/admissions/my", requireApplicantAccount, h.GetMyAdmissions)
+			protected.GET("/admissions/:id", requireApplicantAccount, h.GetMyAdmissionByID)
+			protected.PUT("/admissions/:id", requireApplicantAccount, h.Update)
+			protected.DELETE("/admissions/:id", requireApplicantAccount, h.Delete)
 		}
 
 		admin := v1.Group("/admin/admissions")
