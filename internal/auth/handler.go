@@ -322,6 +322,8 @@ func (h *Handler) GoogleLogin(c *gin.Context) {
 	c.Redirect(http.StatusTemporaryRedirect, url)
 }
 
+const unverifiedGoogleEmailMessage = "Your Google account's email address is not verified. Verify it with Google, or sign in with your email and password."
+
 func (h *Handler) redirectError(c *gin.Context, msg string) {
 	frontendURL := strings.TrimRight(config.AppConfig.FrontendURL, "/")
 	c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/login?error=%s", frontendURL, url.QueryEscape(msg)))
@@ -385,6 +387,13 @@ func (h *Handler) GoogleCallback(c *gin.Context) {
 
 	if err := json.Unmarshal(contents, &googleUser); err != nil {
 		h.redirectError(c, "Failed to parse user info: "+err.Error())
+		return
+	}
+
+	// Accounts are matched by email, so an address Google has not verified
+	// must never sign anyone in or create an account.
+	if googleUser.Email == "" || !googleUser.VerifiedEmail {
+		h.redirectError(c, unverifiedGoogleEmailMessage)
 		return
 	}
 
@@ -672,11 +681,19 @@ func (h *Handler) InstitutionGoogleCallback(c *gin.Context) {
 
 	var googleUser struct {
 		ID    string `json:"id"`
+		VerifiedEmail bool `json:"verified_email"`
 		Email string `json:"email"`
 		Name  string `json:"name"`
 	}
 	if err := json.Unmarshal(contents, &googleUser); err != nil {
 		h.redirectError(c, "Failed to parse user info: "+err.Error())
+		return
+	}
+
+	// Accounts are matched by email, so an address Google has not verified
+	// must never sign anyone in or create an account.
+	if googleUser.Email == "" || !googleUser.VerifiedEmail {
+		h.redirectError(c, unverifiedGoogleEmailMessage)
 		return
 	}
 
@@ -864,11 +881,19 @@ func (h *Handler) ScholarshipProviderGoogleCallback(c *gin.Context) {
 
 	var googleUser struct {
 		ID    string `json:"id"`
+		VerifiedEmail bool `json:"verified_email"`
 		Email string `json:"email"`
 		Name  string `json:"name"`
 	}
 	if err := json.Unmarshal(contents, &googleUser); err != nil {
 		h.redirectError(c, "Failed to parse user info: "+err.Error())
+		return
+	}
+
+	// Accounts are matched by email, so an address Google has not verified
+	// must never sign anyone in or create an account.
+	if googleUser.Email == "" || !googleUser.VerifiedEmail {
+		h.redirectError(c, unverifiedGoogleEmailMessage)
 		return
 	}
 
