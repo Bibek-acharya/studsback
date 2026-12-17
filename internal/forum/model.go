@@ -38,6 +38,8 @@ type ForumPost struct {
 	CommunityID  uint           `json:"community_id"`
 	Community    ForumCommunity `gorm:"foreignKey:CommunityID" json:"community"`
 	Category     string         `gorm:"not null" json:"category"`
+	PostType     string         `gorm:"type:varchar(20);not null;default:'Discussion'" json:"post_type"`
+	Tags         []string       `gorm:"serializer:json;type:text" json:"tags"`
 	Title        string         `gorm:"not null" json:"title"`
 	Content      string         `gorm:"type:text;not null" json:"content"`
 	ImageURL     string         `json:"image_url"`

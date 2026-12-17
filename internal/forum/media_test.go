@@ -6,6 +6,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func TestForumMediaKeys(t *testing.T) {
@@ -34,13 +35,13 @@ func TestForumMediaKeys(t *testing.T) {
 
 func newMediaService(t *testing.T) (*Service, *gorm.DB, *[]string) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true, Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&ForumPost{}, &ForumComment{}); err != nil {
+	if err := db.AutoMigrate(&ForumPost{}, &ForumComment{}, &ForumDraft{}); err != nil {
 		t.Fatal(err)
 	}
 	var deleted []string

@@ -20,6 +20,13 @@ func RegisterRoutes(r *gin.Engine, authMW, roleMW gin.HandlerFunc, h *Handler) {
 			protectedForum := forum.Group("")
 			protectedForum.Use(authMW)
 			{
+				protectedForum.GET("/me/posts", requireStudentAccount, h.MyPosts)
+				protectedForum.GET("/me/drafts", requireStudentAccount, h.ListDrafts)
+				protectedForum.POST("/me/drafts", requireStudentAccount, h.CreateDraft)
+				protectedForum.PUT("/me/drafts/:id", requireStudentAccount, h.UpdateDraft)
+				protectedForum.DELETE("/me/drafts/:id", requireStudentAccount, h.DeleteDraft)
+				protectedForum.POST("/me/drafts/:id/publish", requireStudentAccount, h.PublishDraft)
+				protectedForum.DELETE("/comments/:id", requireStudentAccount, h.DeleteOwnComment)
 				protectedForum.POST("/posts", h.CreateForumPost)
 				protectedForum.POST("/posts/:id/like", h.LikeForumPost)
 				protectedForum.POST("/posts/:id/dislike", h.DislikeForumPost)

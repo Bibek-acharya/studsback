@@ -23,11 +23,15 @@ type CreatePostRequest struct {
 	VideoURL    string   `json:"video_url"`
 	PollOptions []string `json:"poll_options"`
 	IsPoll      bool     `json:"is_poll"`
+	PostType    string   `json:"post_type"`
+	Tags        []string `json:"tags"`
 }
 
 type UpdatePostRequest struct {
-	Title   *string `json:"title"`
-	Content *string `json:"content"`
+	Title    *string   `json:"title"`
+	Content  *string   `json:"content"`
+	PostType *string   `json:"post_type"`
+	Tags     *[]string `json:"tags"`
 }
 
 type CreateCommentRequest struct {
@@ -67,6 +71,9 @@ type PostResponse struct {
 	CommunityID  uint              `json:"community_id"`
 	Community    *CommunityResponse `json:"community"`
 	Category     string            `json:"category"`
+	PostType     string            `json:"post_type"`
+	Tags         []string          `json:"tags"`
+	CoinsAwarded int64             `json:"coins_awarded,omitempty"`
 	Title        string            `json:"title"`
 	Content      string            `json:"content"`
 	ImageURL     string            `json:"image_url"`

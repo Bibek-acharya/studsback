@@ -1,6 +1,7 @@
 package forum
 
 import (
+	"errors"
 	"strings"
 
 	"studsphere/backend/internal/shared/response"
@@ -192,6 +193,8 @@ func (h *Handler) CreateForumPost(c *gin.Context) {
 			response.Error(c, 403, msg)
 		case "community not found", "General community not found":
 			response.Error(c, 404, msg)
+		case errInvalidPostType.Error(), errTooManyTags.Error(), errTagTooLong.Error():
+			response.Error(c, 400, msg)
 		default:
 			response.Error(c, 500, msg)
 		}
@@ -224,6 +227,8 @@ func (h *Handler) UpdateForumPost(c *gin.Context) {
 	if err != nil {
 		if err.Error() == "post not found" {
 			response.Error(c, 404, err.Error())
+		} else if errors.Is(err, errInvalidPostType) || errors.Is(err, errTooManyTags) || errors.Is(err, errTagTooLong) {
+			response.Error(c, 400, err.Error())
 		} else {
 			response.Error(c, 403, err.Error())
 		}

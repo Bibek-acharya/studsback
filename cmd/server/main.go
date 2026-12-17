@@ -281,6 +281,7 @@ func main() {
 		&education.Event{},
 		&education.Blog{},
 		&forum.ForumPost{},
+		&forum.ForumDraft{},
 		&forum.ForumCommunity{},
 		&forum.ForumCommunityMember{},
 		&forum.ForumComment{},

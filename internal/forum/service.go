@@ -431,9 +431,20 @@ func (s *Service) CreateForumPost(req CreatePostRequest, userID uint) (*PostResp
 		}
 	}
 
+	postType, err := normalizePostType(req.PostType)
+	if err != nil {
+		return nil, err
+	}
+	tags, err := normalizeTags(req.Tags)
+	if err != nil {
+		return nil, err
+	}
+
 	pollOptionsJSON, _ := json.Marshal(req.PollOptions)
 
 	post := &ForumPost{
+		PostType:    postType,
+		Tags:        tags,
 		UserID:      userID,
 		CommunityID: req.CommunityID,
 		Category:    req.Category,
@@ -474,6 +485,20 @@ func (s *Service) UpdateForumPost(postID uint, userID uint, req UpdatePostReques
 	}
 	if req.Content != nil {
 		post.Content = *req.Content
+	}
+	if req.PostType != nil {
+		postType, err := normalizePostType(*req.PostType)
+		if err != nil {
+			return nil, err
+		}
+		post.PostType = postType
+	}
+	if req.Tags != nil {
+		tags, err := normalizeTags(*req.Tags)
+		if err != nil {
+			return nil, err
+		}
+		post.Tags = tags
 	}
 
 	if err := s.repo.UpdatePost(post); err != nil {
@@ -842,6 +867,8 @@ func mapPostToResponse(post ForumPost) PostResponse {
 		UserID:       post.UserID,
 		CommunityID:  post.CommunityID,
 		Category:     post.Category,
+		PostType:     post.PostType,
+		Tags:         append([]string{}, post.Tags...),
 		Title:        post.Title,
 		Content:      post.Content,
 		ImageURL:     post.ImageURL,
