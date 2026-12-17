@@ -24,6 +24,7 @@ const (
 	EventApplicationReceived           = "application.received"
 	EventApplicationStatusChanged      = "application.status_changed"
 	EventApplicationSubmitted          = "application.submitted"
+	EventApplicationWithdrawn          = "application.withdrawn"
 	EventApplicationInterviewScheduled = "application.interview_scheduled"
 	EventApplicationShortlisted        = "application.shortlisted"
 	EventApplicationApproved           = "application.approved"
@@ -170,6 +171,7 @@ var Registry = map[string]EventDef{
 	EventApplicationInterviewScheduled: ev(EventApplicationInterviewScheduled, "scholarship", PriorityCritical, "Interview Scheduled", "An interview has been scheduled for your application{{if .scholarship}} for {{.scholarship}}{{end}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
 	EventApplicationShortlisted:        ev(EventApplicationShortlisted, "application", PriorityCritical, "Application Shortlisted", "Congratulations — your application{{if .program}} for {{.program}}{{end}} was shortlisted.", "/user/dashboard/applications", RecipientExplicit, true, ""),
 	EventApplicationApproved:           ev(EventApplicationApproved, "application", PriorityCritical, "Application Approved", "Your application{{if .program}} for {{.program}}{{end}} was approved.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventApplicationWithdrawn:          ev(EventApplicationWithdrawn, "application", PriorityNormal, "Application Withdrawn", "A student withdrew their application{{if .program}} for {{.program}}{{end}}.", "", RecipientExplicit, false, ""),
 	EventApplicationRejected:           ev(EventApplicationRejected, "application", PriorityCritical, "Application Update", "Your application{{if .program}} for {{.program}}{{end}} was not successful this time.", "/user/dashboard/applications", RecipientExplicit, true, ""),
 	EventScholarshipAdmitCardReady:     ev(EventScholarshipAdmitCardReady, "scholarship", PriorityCritical, "Admit Card Ready", "Your admit card is ready to download.", "/user/dashboard/applications", RecipientExplicit, true, ""),
 	EventScholarshipPaymentReceived:    ev(EventScholarshipPaymentReceived, "scholarship", PriorityCritical, "Payment Received", "Payment for {{.scholarship}} received.", "/scholarship-pay/{{.slug}}", RecipientExplicit, true, ""),
