@@ -1095,6 +1095,8 @@ func main() {
 	switch {
 	case config.IsSQLite:
 		logger.Warn("Email invites need PostgreSQL; invite routes not registered")
+	case !inviteFrontendUsable(gin.Mode(), config.AppConfig.FrontendURL):
+		logger.Error("FRONTEND_URL is empty or a loopback address in release mode, so invite emails would carry dead links; invite routes not registered")
 	default:
 		secret, ok := invites.ResolveSecret(config.AppConfig.InviteSecret, config.AppConfig.JWTSecret)
 		if !ok {
