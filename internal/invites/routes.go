@@ -34,8 +34,8 @@ func requireStudent(c *gin.Context) {
 	c.Next()
 }
 
-// RegisterRoutes mounts the student invite endpoints. It mounts nothing when
-// the handler has no token secret.
+// RegisterRoutes mounts the student invite endpoints and the public opt-out
+// endpoint. It mounts nothing when the handler has no token secret.
 func RegisterRoutes(r *gin.Engine, authMW gin.HandlerFunc, h *Handler) {
 	if h == nil || !h.svc.enabled() {
 		return
@@ -47,4 +47,8 @@ func RegisterRoutes(r *gin.Engine, authMW gin.HandlerFunc, h *Handler) {
 	g.POST("", perIP, h.Send)
 	g.POST("/:id/resend", perIP, h.Resend)
 	g.DELETE("/:id", h.Cancel)
+
+	r.POST("/api/v1/invites/opt-out",
+		middleware.RateLimit(middleware.NewLimiter(optOutPerIPHourly, time.Hour), middleware.ClientIPKey),
+		h.OptOut)
 }

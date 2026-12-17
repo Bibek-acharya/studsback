@@ -17,6 +17,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"time"
 
 	"studsphere/backend/internal/auth"
 	"studsphere/backend/internal/coins"
@@ -44,7 +46,33 @@ var referralSubjectKinds = map[string]string{
 // referralAttributorAdapter satisfies auth.ReferralAttributor over the coin
 // system's referral service.
 type referralAttributorAdapter struct {
-	svc *coins.ReferralService
+	svc coins.ReferralAttributionPort
+	// onJoined, when set, is told about each new attribution of a student whose
+	// address was verified at creation. It cannot affect the attribution.
+	onJoined func(ctx context.Context, referrerUserID, referredUserID, referralID uint) error
+}
+
+// verifiedEmailPaths are the student creation paths that only insert the row
+// after the address is proven. "google_login" is absent: GoogleCallback reads
+// verified_email from Google and never checks it.
+var verifiedEmailPaths = map[string]bool{"verify_otp": true}
+
+// joinHookTimeout bounds how long the hook can hold up a signup response.
+const joinHookTimeout = 5 * time.Second
+
+// runJoinHook contains everything that can go wrong in onJoined. Error and
+// panic values are logged by type only, because they can quote an address.
+func (a *referralAttributorAdapter) runJoinHook(ctx context.Context, res coins.AttributionResult, referredUserID uint) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("invites: join hook panicked for referral %d (%T)", res.ReferralID, p)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), joinHookTimeout)
+	defer cancel()
+	if err := a.onJoined(ctx, res.ReferrerUserID, referredUserID, res.ReferralID); err != nil {
+		log.Printf("invites: join hook failed for referral %d (%T)", res.ReferralID, err)
+	}
 }
 
 func (a *referralAttributorAdapter) ApplyReferral(ctx context.Context, subject auth.ReferralSubject) (auth.ReferralAttribution, error) {
@@ -72,6 +100,9 @@ func (a *referralAttributorAdapter) ApplyReferral(ctx context.Context, subject a
 	})
 	if err != nil {
 		return auth.ReferralAttribution{}, err
+	}
+	if res.Attributed && kind == coins.SubjectUser && verifiedEmailPaths[subject.Path] && a.onJoined != nil {
+		a.runJoinHook(ctx, res, subject.ID)
 	}
 	return auth.ReferralAttribution{Applied: res.Attributed, Reason: res.Reason}, nil
 }

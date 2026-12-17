@@ -805,7 +805,8 @@ func main() {
 			&phoneOnFileAdapter{svc: studentDashboardSvc},
 		).
 		WithNotifier(notificationSvc)
-	auth.SetReferralAttributor(&referralAttributorAdapter{svc: referralSvc})
+	referralAttributor := &referralAttributorAdapter{svc: referralSvc}
+	auth.SetReferralAttributor(referralAttributor)
 
 	// The starter allowance: the third earn-adjacent mechanic, and the one
 	// that makes the free unlocks VISIBLE from day one. EnsureAllowance is
@@ -1104,8 +1105,9 @@ func main() {
 			logger.Error("Failed to migrate invite tables; invite routes not registered", "error", err)
 			break
 		}
-		invites.RegisterRoutes(router, authMW, invites.NewHandler(invites.NewService(db,
-			inviteDeps(db, referralAPI, secret, config.AppConfig.FrontendURL))))
+		inviteSvc := invites.NewService(db, inviteDeps(db, referralAPI, secret, config.AppConfig.FrontendURL))
+		invites.RegisterRoutes(router, authMW, invites.NewHandler(inviteSvc))
+		referralAttributor.onJoined = inviteSvc.MarkJoined
 	}
 
 	// Mock tests: separate domain with nested questions/options. Browsing is
