@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"mime"
 	"net/smtp"
 	"strings"
 
@@ -140,9 +141,9 @@ func deliver(to, subject, htmlBody string, private bool) error {
 		fullBody = renderEmailWrapper("Studsphere", plainTextToHTML(htmlBody))
 	}
 
-	mime := "MIME-version: 1.0;\nContent-Type: text/html; charset=\"UTF-8\";\n\n"
+	mimeHeaders := "MIME-version: 1.0;\nContent-Type: text/html; charset=\"UTF-8\";\n\n"
 	msg := fmt.Appendf(nil, "From: %s <%s>\nTo: %s\nSubject: %s\n%s%s",
-		fromName, smtpUser, to, subject, mime, fullBody)
+		fromName, smtpUser, to, mime.QEncoding.Encode("utf-8", subject), mimeHeaders, fullBody)
 
 	var auth smtp.Auth
 	if smtpUser != "" && smtpPass != "" {
