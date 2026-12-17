@@ -15,10 +15,19 @@ func NormalizeEmail(s string) (string, bool) {
 	if strings.ContainsAny(s, "\r\n") {
 		return "", false
 	}
-	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimSpace(s)
 	if s == "" || len(s) > maxEmailLen {
 		return "", false
 	}
+	// Printable ASCII only: Unicode look-alikes, invisible characters and
+	// normalization forms would give one mailbox several keys. Checked before
+	// ToLower, which folds some non-ASCII letters to ASCII.
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return "", false
+		}
+	}
+	s = strings.ToLower(s)
 	addr, err := mail.ParseAddress(s)
 	// Anything ParseAddress had to rewrite (display name, angle brackets,
 	// comments, quoting) is not a bare address.

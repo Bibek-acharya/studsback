@@ -66,3 +66,31 @@ func TestNormalizeEmailLengthBoundary(t *testing.T) {
 		t.Error("254-char address rejected")
 	}
 }
+
+// Alternate spellings of one mailbox would otherwise get their own dedupe key
+// and EmailHash, and so slip past a suppression.
+func TestNormalizeEmailRejectsNonASCII(t *testing.T) {
+	for _, in := range []string{
+		"victim@exam​ple.com",
+		"vic​tim@example.com",
+		"victim@ｅxample.com",
+		"victim@mail.example。co.uk",
+		"josé@example.com",
+		"josé@example.com",
+		"a@bücher.de",
+		"vic‮tim@example.com",
+		"Kim@example.com", // Kelvin sign: ToLower would fold it to ASCII k
+		"vic\x01tim@example.com",
+		"vic\x7ftim@example.com",
+	} {
+		if got, ok := NormalizeEmail(in); ok {
+			t.Errorf("NormalizeEmail(%+q) = %+q, true; want rejection", in, got)
+		}
+	}
+}
+
+func TestNormalizeEmailPunycode(t *testing.T) {
+	if got, ok := NormalizeEmail("a@xn--bcher-kva.de"); !ok || got != "a@xn--bcher-kva.de" {
+		t.Errorf("punycode address = %q, %v; want valid", got, ok)
+	}
+}
