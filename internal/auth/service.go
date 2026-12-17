@@ -351,7 +351,6 @@ func (s *Service) SendOTP(email string, otpType string) error {
 
 	if emailErr := utils.SendOTPEmail(email, otp); emailErr != nil {
 		log.Printf("Warning: failed to send OTP email to %s: %v", email, emailErr)
-		log.Printf("DEV OTP for %s: %s", email, otp)
 	}
 
 	return nil
