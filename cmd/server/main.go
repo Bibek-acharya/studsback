@@ -876,6 +876,9 @@ func main() {
 
 	logger.Info("Setting up router...")
 	router := gin.New()
+	if err := configureTrustedProxies(router, os.Getenv("TRUSTED_PROXIES")); err != nil {
+		logger.Fatal("Invalid TRUSTED_PROXIES", "error", err)
+	}
 	router.Use(gin.Recovery())
 	router.Use(ginLogger())
 	router.Use(corsMiddleware())

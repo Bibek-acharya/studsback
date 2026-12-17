@@ -211,15 +211,7 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
-	req.IPAddress = c.GetHeader("X-Forwarded-For")
-	if req.IPAddress == "" {
-		req.IPAddress = c.ClientIP()
-	} else {
-		// Take the first IP if multiple (proxy chain)
-		if parts := strings.Split(req.IPAddress, ","); len(parts) > 0 {
-			req.IPAddress = strings.TrimSpace(parts[0])
-		}
-	}
+	req.IPAddress = c.ClientIP()
 	req.UserAgent = c.GetHeader("User-Agent")
 
 	result, err := h.service.Login(req)
@@ -408,12 +400,7 @@ func (h *Handler) GoogleCallback(c *gin.Context) {
 		return
 	}
 
-	ip := c.GetHeader("X-Forwarded-For")
-	if ip == "" {
-		ip = c.ClientIP()
-	} else if parts := strings.Split(ip, ","); len(parts) > 0 {
-		ip = strings.TrimSpace(parts[0])
-	}
+	ip := c.ClientIP()
 	h.service.CreateOrUpdateSession(result.UserID, ip, c.GetHeader("User-Agent"), "")
 
 	if result.TOTPEnabled {
