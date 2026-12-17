@@ -248,6 +248,18 @@ func TestRequestValidation(t *testing.T) {
 	e.sent(e.send(1, strings.Repeat("क", 200), eleven[:10]...), SendResult{Sent: 10})
 }
 
+func TestNoteWithALinkIsRefusedBeforeAnythingIsWritten(t *testing.T) {
+	e := newEnv(t)
+	for _, note := range []string{"log in at studsphere-login.com", "evil\u3002com", "https://x", "go to 10.0.0.7"} {
+		e.refused(e.send(1, note, "a@x.com"), 400, "note_has_link")
+	}
+	e.counts(0, 0, 0)
+	if len(e.mails) != 0 {
+		t.Fatalf("enqueued %d mails", len(e.mails))
+	}
+	e.sent(e.send(1, "Join me. It helps", "a@x.com"), SendResult{Sent: 1})
+}
+
 func TestNonStudentsAreForbidden(t *testing.T) {
 	e := newEnv(t)
 	e.sent(e.send(1, "", "bob@x.com"), SendResult{Sent: 1})

@@ -41,6 +41,7 @@ var (
 	errNoAddresses = &apiError{400, "no_addresses", "Enter at least one email address"}
 	errTooMany     = &apiError{400, "too_many", "You can invite up to 10 addresses at a time"}
 	errNoteTooLong = &apiError{400, "note_too_long", "The note can be at most 200 characters"}
+	errNoteHasLink = &apiError{400, "note_has_link", "The note cannot contain links or web addresses"}
 	errOwnEmail    = &apiError{400, "own_email", "You cannot invite your own email address"}
 	errNotFound    = &apiError{404, "not_found", "Invite not found"}
 	errNotPending  = &apiError{409, "not_pending", "This invite is no longer pending"}
@@ -178,6 +179,9 @@ func (s *Service) Send(ctx context.Context, userID uint, emails []string, note s
 	note = strings.TrimSpace(strings.ReplaceAll(note, "\x00", ""))
 	if utf8.RuneCountInString(note) > MaxNoteRunes {
 		return nil, errNoteTooLong
+	}
+	if noteHasLink(note) {
+		return nil, errNoteHasLink
 	}
 	own, err := s.deps.OwnEmail(ctx, userID)
 	if err != nil {
