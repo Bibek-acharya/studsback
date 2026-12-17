@@ -270,6 +270,8 @@ func main() {
 		&college.College{},
 		&college.ComparisonHistory{},
 		&counselling.CounsellingBooking{},
+		&counselling.CounsellingInvitation{},
+		&counselling.CounsellingInvitationResponse{},
 		&scholarship.Scholarship{},
 		&scholarship.ScholarshipApplication{},
 		&scholarship.Payment{},
@@ -995,6 +997,7 @@ func main() {
 	auth.RegisterRoutes(router, authMW, roleMW, authHandler)
 	college.RegisterRoutes(router, authMW, roleMW, collegeHandler)
 	counselling.RegisterRoutes(router, authMW, roleMW, counsellingHandler)
+	counselling.RegisterInvitationRoutes(router, authMW, counselling.NewInvitationsHandler(db, notificationSvc))
 	counselling.RegisterSessionRoutes(router, authMW, counselling.NewSessionsHandler(db, notificationSvc))
 	studentdashboard.RegisterApplicationRoutes(router, authMW, studentdashboard.NewApplicationsHandler(db, notificationSvc))
 	education.RegisterRoutes(router, authMW, roleMW, educationHandler)

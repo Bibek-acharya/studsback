@@ -21,73 +21,76 @@ const (
 
 // Event keys (P1). Every constant must appear exactly once in Registry.
 const (
-	EventApplicationReceived           = "application.received"
-	EventApplicationStatusChanged      = "application.status_changed"
-	EventApplicationSubmitted          = "application.submitted"
-	EventApplicationWithdrawn          = "application.withdrawn"
-	EventApplicationInterviewScheduled = "application.interview_scheduled"
-	EventApplicationShortlisted        = "application.shortlisted"
-	EventApplicationApproved           = "application.approved"
-	EventApplicationRejected           = "application.rejected"
-	EventScholarshipAdmitCardReady     = "scholarship.admit_card_ready"
-	EventScholarshipPaymentReceived    = "scholarship.payment_received"
-	EventScholarshipPaymentFailed      = "scholarship.payment_failed"
-	EventScholarshipBankApproved       = "scholarship.bank_payment_approved"
-	EventScholarshipBankRejected       = "scholarship.bank_payment_rejected"
-	EventScholarshipBankReceipt        = "scholarship.bank_receipt_submitted"
-	EventCounsellingBookingCreated     = "counselling.booking_created"
-	EventCounsellingBookingConfirmed   = "counselling.booking_confirmed"
-	EventCounsellingBookingCancelled   = "counselling.booking_cancelled"
-	EventCounsellingBookingRescheduled = "counselling.booking_rescheduled"
-	EventCounsellingBookingDeclined    = "counselling.booking_declined"
-	EventCounsellingBookingCompleted   = "counselling.booking_completed"
-	EventCounsellingRequestChanged     = "counselling.request_changed"
-	EventAccountWelcome                = "account.welcome"
-	EventAccountApprovalPending        = "account.approval_pending"
-	EventAccountApproved               = "account.approved"
-	EventAccountRejected               = "account.rejected"
-	EventAccountNewLogin               = "account.new_login"
-	EventAccountProfileIncomplete      = "account.profile_incomplete"
-	EventAccountAccessGranted          = "account.access_granted"
-	EventAccountAccessRemoved          = "account.access_removed"
-	EventAccountPasswordChanged        = "account.password_changed"
-	EventAccountEmailChanged           = "account.email_changed"
-	EventContentCreatedOwn             = "content.created_own"
-	EventSystemAnnouncement            = "system.announcement"
-	EventSocialReviewReported          = "social.review_reported"
-	EventModerationForumReport         = "moderation.forum_report"
-	EventModerationFeedback            = "moderation.feedback_received"
-	EventSystemClaimSubmitted          = "system.claim_submitted"
-	EventSystemProviderPending         = "system.provider_pending"
-	EventSystemInstitutionPending      = "system.institution_pending"
-	EventSystemInquiryReceived         = "system.inquiry_received"
-	EventSystemInquiryReplied          = "system.inquiry_replied"
-	EventSupportTicketReply            = "support.ticket_reply"
-	EventSupportTicketResolved         = "support.ticket_resolved"
-	EventAccountNewDeviceLogin         = "account.new_device_login"
-	EventAccountSuspended              = "account.suspended"
-	EventAccountReinstated             = "account.reinstated"
-	EventAccountDeletionScheduled      = "account.deletion_scheduled"
-	EventAccountDeletionCancelled      = "account.deletion_cancelled"
-	EventAccountTotpChanged            = "account.totp_changed"
-	EventScholarshipDeadlineReminder   = "scholarship.deadline_reminder"
-	EventScholarshipExamReminder       = "scholarship.exam_reminder"
-	EventCounsellingSessionCancelled   = "counselling.session_cancelled"
-	EventSocialNewFollower             = "social.new_follower"
-	EventSocialReviewReceived          = "social.review_received"
-	EventSocialForumReply              = "social.forum_reply"
-	EventSocialForumLike               = "social.forum_like"
-	EventSocialInviteAccepted          = "social.invite_accepted"
-	EventSocialReviewModerated         = "social.review_moderated"
-	EventSocialForumModerated          = "social.forum_moderated"
-	EventMessageOfflineFallback        = "message.offline_fallback"
-	EventJobsApplicationReceived       = "jobs.application_received"
-	EventJobsStatusChanged             = "jobs.status_changed"
-	EventProjectshikshaStatusChanged   = "projectshiksha.status_changed"
-	EventPaymentSubscriptionRecorded   = "payment.subscription_recorded"
-	EventContentSaved                  = "content.saved"
-	EventCoinsDebited                  = "coins.debited"
-	EventCoinsCredited                 = "coins.credited"
+	EventApplicationReceived            = "application.received"
+	EventApplicationStatusChanged       = "application.status_changed"
+	EventApplicationSubmitted           = "application.submitted"
+	EventApplicationWithdrawn           = "application.withdrawn"
+	EventApplicationInterviewScheduled  = "application.interview_scheduled"
+	EventApplicationShortlisted         = "application.shortlisted"
+	EventApplicationApproved            = "application.approved"
+	EventApplicationRejected            = "application.rejected"
+	EventScholarshipAdmitCardReady      = "scholarship.admit_card_ready"
+	EventScholarshipPaymentReceived     = "scholarship.payment_received"
+	EventScholarshipPaymentFailed       = "scholarship.payment_failed"
+	EventScholarshipBankApproved        = "scholarship.bank_payment_approved"
+	EventScholarshipBankRejected        = "scholarship.bank_payment_rejected"
+	EventScholarshipBankReceipt         = "scholarship.bank_receipt_submitted"
+	EventCounsellingBookingCreated      = "counselling.booking_created"
+	EventCounsellingBookingConfirmed    = "counselling.booking_confirmed"
+	EventCounsellingBookingCancelled    = "counselling.booking_cancelled"
+	EventCounsellingBookingRescheduled  = "counselling.booking_rescheduled"
+	EventCounsellingBookingDeclined     = "counselling.booking_declined"
+	EventCounsellingBookingCompleted    = "counselling.booking_completed"
+	EventCounsellingRequestChanged      = "counselling.request_changed"
+	EventCounsellingInvitationReceived  = "counselling.invitation_received"
+	EventCounsellingInvitationCancelled = "counselling.invitation_cancelled"
+	EventCounsellingInvitationResponse  = "counselling.invitation_response"
+	EventAccountWelcome                 = "account.welcome"
+	EventAccountApprovalPending         = "account.approval_pending"
+	EventAccountApproved                = "account.approved"
+	EventAccountRejected                = "account.rejected"
+	EventAccountNewLogin                = "account.new_login"
+	EventAccountProfileIncomplete       = "account.profile_incomplete"
+	EventAccountAccessGranted           = "account.access_granted"
+	EventAccountAccessRemoved           = "account.access_removed"
+	EventAccountPasswordChanged         = "account.password_changed"
+	EventAccountEmailChanged            = "account.email_changed"
+	EventContentCreatedOwn              = "content.created_own"
+	EventSystemAnnouncement             = "system.announcement"
+	EventSocialReviewReported           = "social.review_reported"
+	EventModerationForumReport          = "moderation.forum_report"
+	EventModerationFeedback             = "moderation.feedback_received"
+	EventSystemClaimSubmitted           = "system.claim_submitted"
+	EventSystemProviderPending          = "system.provider_pending"
+	EventSystemInstitutionPending       = "system.institution_pending"
+	EventSystemInquiryReceived          = "system.inquiry_received"
+	EventSystemInquiryReplied           = "system.inquiry_replied"
+	EventSupportTicketReply             = "support.ticket_reply"
+	EventSupportTicketResolved          = "support.ticket_resolved"
+	EventAccountNewDeviceLogin          = "account.new_device_login"
+	EventAccountSuspended               = "account.suspended"
+	EventAccountReinstated              = "account.reinstated"
+	EventAccountDeletionScheduled       = "account.deletion_scheduled"
+	EventAccountDeletionCancelled       = "account.deletion_cancelled"
+	EventAccountTotpChanged             = "account.totp_changed"
+	EventScholarshipDeadlineReminder    = "scholarship.deadline_reminder"
+	EventScholarshipExamReminder        = "scholarship.exam_reminder"
+	EventCounsellingSessionCancelled    = "counselling.session_cancelled"
+	EventSocialNewFollower              = "social.new_follower"
+	EventSocialReviewReceived           = "social.review_received"
+	EventSocialForumReply               = "social.forum_reply"
+	EventSocialForumLike                = "social.forum_like"
+	EventSocialInviteAccepted           = "social.invite_accepted"
+	EventSocialReviewModerated          = "social.review_moderated"
+	EventSocialForumModerated           = "social.forum_moderated"
+	EventMessageOfflineFallback         = "message.offline_fallback"
+	EventJobsApplicationReceived        = "jobs.application_received"
+	EventJobsStatusChanged              = "jobs.status_changed"
+	EventProjectshikshaStatusChanged    = "projectshiksha.status_changed"
+	EventPaymentSubscriptionRecorded    = "payment.subscription_recorded"
+	EventContentSaved                   = "content.saved"
+	EventCoinsDebited                   = "coins.debited"
+	EventCoinsCredited                  = "coins.credited"
 	// EventStudyResourceApproved and EventStudyResourceRejected are the two halves
 	// of the §5.3 moderation decision, and they are separate keys rather than one
 	// with a status in the body because they are different events to a student: one
@@ -168,49 +171,52 @@ func ev(key, category, priority, title, body, link, recipientKind string, emailD
 // P1 keys. Email defaults are inert until P2 (no email channel in P1).
 // Full registry incl. P2 keys: docs/notification-system/06-notification-taxonomy.md
 var Registry = map[string]EventDef{
-	EventApplicationReceived:           ev(EventApplicationReceived, "application", PriorityNormal, "New Application Received", "{{if .student_name}}{{.student_name}} applied{{else}}A new application was received{{end}}{{if .program}} for {{.program}}{{end}}.", "", RecipientExplicit, false, ""),
-	EventApplicationStatusChanged:      ev(EventApplicationStatusChanged, "application", PriorityCritical, "Application Status Updated", "Your application{{if .program}} for {{.program}}{{end}} moved to {{.status}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventApplicationSubmitted:          ev(EventApplicationSubmitted, "application", PriorityNormal, "Application Submitted", "Your application was submitted successfully.", "/user/dashboard/applications", RecipientExplicit, false, ""),
-	EventApplicationInterviewScheduled: ev(EventApplicationInterviewScheduled, "scholarship", PriorityCritical, "Interview Scheduled", "An interview has been scheduled for your application{{if .scholarship}} for {{.scholarship}}{{end}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventApplicationShortlisted:        ev(EventApplicationShortlisted, "application", PriorityCritical, "Application Shortlisted", "Congratulations — your application{{if .program}} for {{.program}}{{end}} was shortlisted.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventApplicationApproved:           ev(EventApplicationApproved, "application", PriorityCritical, "Application Approved", "Your application{{if .program}} for {{.program}}{{end}} was approved.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventApplicationWithdrawn:          ev(EventApplicationWithdrawn, "application", PriorityNormal, "Application Withdrawn", "A student withdrew their application{{if .program}} for {{.program}}{{end}}.", "", RecipientExplicit, false, ""),
-	EventApplicationRejected:           ev(EventApplicationRejected, "application", PriorityCritical, "Application Update", "Your application{{if .program}} for {{.program}}{{end}} was not successful this time.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventScholarshipAdmitCardReady:     ev(EventScholarshipAdmitCardReady, "scholarship", PriorityCritical, "Admit Card Ready", "Your admit card is ready to download.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventScholarshipPaymentReceived:    ev(EventScholarshipPaymentReceived, "scholarship", PriorityCritical, "Payment Received", "Payment for {{.scholarship}} received.", "/scholarship-pay/{{.slug}}", RecipientExplicit, true, ""),
-	EventScholarshipPaymentFailed:      ev(EventScholarshipPaymentFailed, "scholarship", PriorityCritical, "Payment Failed", "Your payment for {{.scholarship}} did not go through. Please retry.", "/scholarship-pay/{{.slug}}", RecipientExplicit, true, ""),
-	EventScholarshipBankApproved:       ev(EventScholarshipBankApproved, "scholarship", PriorityCritical, "Bank Payment Approved", "Your bank payment was approved. Your admit card has been issued.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventScholarshipBankRejected:       ev(EventScholarshipBankRejected, "scholarship", PriorityCritical, "Bank Payment Rejected", "Your bank payment was rejected{{if .reason}}: {{.reason}}{{end}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
-	EventScholarshipBankReceipt:        ev(EventScholarshipBankReceipt, "scholarship", PriorityNormal, "Bank Receipt Submitted", "A bank receipt was uploaded for {{.scholarship}}.", "", RecipientExplicit, false, ""),
-	EventCounsellingBookingCreated:     ev(EventCounsellingBookingCreated, "counselling", PriorityNormal, "New Counselling Booking", "{{if .student_name}}{{.student_name}} requested a session{{else}}A new session was requested{{end}}{{if .when}} on {{.when}}{{end}}.", "", RecipientExplicit, false, ""),
-	EventCounsellingBookingConfirmed:   ev(EventCounsellingBookingConfirmed, "counselling", PriorityNormal, "Counselling Confirmed", "Your counselling session was confirmed.", "/user/dashboard", RecipientExplicit, true, ""),
-	EventCounsellingBookingCancelled:   ev(EventCounsellingBookingCancelled, "counselling", PriorityCritical, "Counselling Cancelled", "Your counselling session was cancelled.", "/user/dashboard", RecipientExplicit, true, ""),
-	EventCounsellingBookingDeclined:    ev(EventCounsellingBookingDeclined, "counselling", PriorityNormal, "Counselling Request Declined", "We couldn't schedule your counselling session. Open it to see why.", "/user/counselling", RecipientExplicit, true, ""),
-	EventCounsellingBookingCompleted:   ev(EventCounsellingBookingCompleted, "counselling", PriorityNormal, "Counselling Session Completed", "Your counselling session is marked as completed. You can read the notes and rate it.", "/user/counselling", RecipientExplicit, true, ""),
-	EventCounsellingRequestChanged:     ev(EventCounsellingRequestChanged, "counselling", PriorityNormal, "Counselling Request Updated", "A student {{.change}} a counselling session ({{.when}}).", "", RecipientExplicit, false, ""),
-	EventCounsellingBookingRescheduled: ev(EventCounsellingBookingRescheduled, "counselling", PriorityCritical, "Counselling Rescheduled", "Your counselling session was moved{{if .when}} to {{.when}}{{end}}.", "/user/dashboard", RecipientExplicit, true, ""),
-	EventAccountWelcome:                ev(EventAccountWelcome, "account", PriorityNormal, "Welcome to StudsSphere", "Your account is ready.", "/user/dashboard", RecipientExplicit, true, "welcome"),
-	EventAccountApprovalPending:        ev(EventAccountApprovalPending, "account", PriorityNormal, "StudSphere — Application Received", "Hi {{.name}}, we received your {{.kind}} registration. Our team will review it and email you the decision.", "", RecipientExplicit, true, ""),
-	EventAccountApproved:               ev(EventAccountApproved, "account", PriorityCritical, "Account Approved", "Your account has been approved. Welcome!", "", RecipientExplicit, true, ""),
-	EventAccountRejected:               ev(EventAccountRejected, "account", PriorityCritical, "Account Not Approved", "Your account was not approved.", "", RecipientExplicit, true, ""),
-	EventAccountNewLogin:               ev(EventAccountNewLogin, "account", PriorityNormal, "New Login", "Access user {{.email}} logged in.", "", RecipientExplicit, false, ""),
-	EventAccountProfileIncomplete:      ev(EventAccountProfileIncomplete, "account", PriorityLow, "Profile Incomplete", "Complete your profile to appear in more results.", "", RecipientExplicit, false, ""),
-	EventAccountAccessGranted:          ev(EventAccountAccessGranted, "account", PriorityNormal, "Access Granted", "Access has been granted to {{.email}}.", "", RecipientExplicit, false, ""),
-	EventAccountAccessRemoved:          ev(EventAccountAccessRemoved, "account", PriorityNormal, "Access Removed", "Access was removed for {{.email}}.", "", RecipientExplicit, false, ""),
-	EventAccountPasswordChanged:        ev(EventAccountPasswordChanged, "account", PriorityCritical, "Password Changed", "Your password was changed.", "", RecipientExplicit, true, ""),
-	EventAccountEmailChanged:           ev(EventAccountEmailChanged, "account", PriorityCritical, "Email Updated", "Your email was changed.", "", RecipientExplicit, true, ""),
-	EventContentCreatedOwn:             ev(EventContentCreatedOwn, "content", PriorityLow, "{{.what}} Created", "Your {{.what}} \"{{.title}}\" was created.", "", RecipientExplicit, false, ""),
-	EventSystemAnnouncement:            ev(EventSystemAnnouncement, "system", PriorityCritical, "{{.title}}", "{{.body}}", "{{.link}}", RecipientExplicit, false, ""),
-	EventSystemInquiryReplied:          ev(EventSystemInquiryReplied, "system", PriorityNormal, "Inquiry Update", "Response received regarding your inquiry: {{.subject}}", "/user/inquiries", RecipientExplicit, true, ""),
-	EventSupportTicketReply:            ev(EventSupportTicketReply, "system", PriorityNormal, "Support replied to your request", "Support replied to {{.code}}: {{.subject}}", "/user/dashboard/faq", RecipientExplicit, true, ""),
-	EventSupportTicketResolved:         ev(EventSupportTicketResolved, "system", PriorityNormal, "Your support request was resolved", "{{.code}}: {{.subject}} was marked resolved.", "/user/dashboard/faq", RecipientExplicit, true, ""),
-	EventSystemInquiryReceived:         ev(EventSystemInquiryReceived, "moderation", PriorityNormal, "New Inquiry", "{{.name}} ({{.email}}): {{.subject}}", "", RecipientRole, false, ""),
-	EventSocialReviewReported:          ev(EventSocialReviewReported, "moderation", PriorityNormal, "Review Reported", "Review #{{.review_id}} reported: {{.reason}}", "", RecipientRole, false, ""),
-	EventModerationForumReport:         ev(EventModerationForumReport, "moderation", PriorityNormal, "Forum Content Reported", "{{.kind}} #{{.id}} reported: {{.reason}}", "", RecipientRole, false, ""),
-	EventModerationFeedback:            ev(EventModerationFeedback, "moderation", PriorityLow, "New Feedback", "Feedback received from {{.name}}.", "", RecipientRole, false, ""),
-	EventSystemClaimSubmitted:          ev(EventSystemClaimSubmitted, "moderation", PriorityNormal, "College Claim Submitted", "{{.college}} claimed by {{.email}}.", "", RecipientRole, false, ""),
-	EventSystemProviderPending:         ev(EventSystemProviderPending, "moderation", PriorityNormal, "Provider Pending Approval", "{{.name}} registered and awaits approval.", "", RecipientRole, false, ""),
-	EventSystemInstitutionPending:      ev(EventSystemInstitutionPending, "moderation", PriorityNormal, "Institution Pending Approval", "{{.name}} registered and awaits approval.", "", RecipientRole, false, ""),
+	EventApplicationReceived:            ev(EventApplicationReceived, "application", PriorityNormal, "New Application Received", "{{if .student_name}}{{.student_name}} applied{{else}}A new application was received{{end}}{{if .program}} for {{.program}}{{end}}.", "", RecipientExplicit, false, ""),
+	EventApplicationStatusChanged:       ev(EventApplicationStatusChanged, "application", PriorityCritical, "Application Status Updated", "Your application{{if .program}} for {{.program}}{{end}} moved to {{.status}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventApplicationSubmitted:           ev(EventApplicationSubmitted, "application", PriorityNormal, "Application Submitted", "Your application was submitted successfully.", "/user/dashboard/applications", RecipientExplicit, false, ""),
+	EventApplicationInterviewScheduled:  ev(EventApplicationInterviewScheduled, "scholarship", PriorityCritical, "Interview Scheduled", "An interview has been scheduled for your application{{if .scholarship}} for {{.scholarship}}{{end}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventApplicationShortlisted:         ev(EventApplicationShortlisted, "application", PriorityCritical, "Application Shortlisted", "Congratulations — your application{{if .program}} for {{.program}}{{end}} was shortlisted.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventApplicationApproved:            ev(EventApplicationApproved, "application", PriorityCritical, "Application Approved", "Your application{{if .program}} for {{.program}}{{end}} was approved.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventApplicationWithdrawn:           ev(EventApplicationWithdrawn, "application", PriorityNormal, "Application Withdrawn", "A student withdrew their application{{if .program}} for {{.program}}{{end}}.", "", RecipientExplicit, false, ""),
+	EventApplicationRejected:            ev(EventApplicationRejected, "application", PriorityCritical, "Application Update", "Your application{{if .program}} for {{.program}}{{end}} was not successful this time.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventScholarshipAdmitCardReady:      ev(EventScholarshipAdmitCardReady, "scholarship", PriorityCritical, "Admit Card Ready", "Your admit card is ready to download.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventScholarshipPaymentReceived:     ev(EventScholarshipPaymentReceived, "scholarship", PriorityCritical, "Payment Received", "Payment for {{.scholarship}} received.", "/scholarship-pay/{{.slug}}", RecipientExplicit, true, ""),
+	EventScholarshipPaymentFailed:       ev(EventScholarshipPaymentFailed, "scholarship", PriorityCritical, "Payment Failed", "Your payment for {{.scholarship}} did not go through. Please retry.", "/scholarship-pay/{{.slug}}", RecipientExplicit, true, ""),
+	EventScholarshipBankApproved:        ev(EventScholarshipBankApproved, "scholarship", PriorityCritical, "Bank Payment Approved", "Your bank payment was approved. Your admit card has been issued.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventScholarshipBankRejected:        ev(EventScholarshipBankRejected, "scholarship", PriorityCritical, "Bank Payment Rejected", "Your bank payment was rejected{{if .reason}}: {{.reason}}{{end}}.", "/user/dashboard/applications", RecipientExplicit, true, ""),
+	EventScholarshipBankReceipt:         ev(EventScholarshipBankReceipt, "scholarship", PriorityNormal, "Bank Receipt Submitted", "A bank receipt was uploaded for {{.scholarship}}.", "", RecipientExplicit, false, ""),
+	EventCounsellingBookingCreated:      ev(EventCounsellingBookingCreated, "counselling", PriorityNormal, "New Counselling Booking", "{{if .student_name}}{{.student_name}} requested a session{{else}}A new session was requested{{end}}{{if .when}} on {{.when}}{{end}}.", "", RecipientExplicit, false, ""),
+	EventCounsellingBookingConfirmed:    ev(EventCounsellingBookingConfirmed, "counselling", PriorityNormal, "Counselling Confirmed", "Your counselling session was confirmed.", "/user/dashboard", RecipientExplicit, true, ""),
+	EventCounsellingBookingCancelled:    ev(EventCounsellingBookingCancelled, "counselling", PriorityCritical, "Counselling Cancelled", "Your counselling session was cancelled.", "/user/dashboard", RecipientExplicit, true, ""),
+	EventCounsellingBookingDeclined:     ev(EventCounsellingBookingDeclined, "counselling", PriorityNormal, "Counselling Request Declined", "We couldn't schedule your counselling session. Open it to see why.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCounsellingBookingCompleted:    ev(EventCounsellingBookingCompleted, "counselling", PriorityNormal, "Counselling Session Completed", "Your counselling session is marked as completed. You can read the notes and rate it.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCounsellingRequestChanged:      ev(EventCounsellingRequestChanged, "counselling", PriorityNormal, "Counselling Request Updated", "A student {{.change}} a counselling session ({{.when}}).", "", RecipientExplicit, false, ""),
+	EventCounsellingInvitationReceived:  ev(EventCounsellingInvitationReceived, "counselling", PriorityNormal, "Counselling Invitation", "A college invited you to a session: {{.title}}.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCounsellingInvitationCancelled: ev(EventCounsellingInvitationCancelled, "counselling", PriorityCritical, "Session Cancelled", "A college cancelled the session {{.title}}.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCounsellingInvitationResponse:  ev(EventCounsellingInvitationResponse, "counselling", PriorityNormal, "Invitation Response", "A student {{.state}} your invitation to {{.title}}.", "", RecipientExplicit, false, ""),
+	EventCounsellingBookingRescheduled:  ev(EventCounsellingBookingRescheduled, "counselling", PriorityCritical, "Counselling Rescheduled", "Your counselling session was moved{{if .when}} to {{.when}}{{end}}.", "/user/dashboard", RecipientExplicit, true, ""),
+	EventAccountWelcome:                 ev(EventAccountWelcome, "account", PriorityNormal, "Welcome to StudsSphere", "Your account is ready.", "/user/dashboard", RecipientExplicit, true, "welcome"),
+	EventAccountApprovalPending:         ev(EventAccountApprovalPending, "account", PriorityNormal, "StudSphere — Application Received", "Hi {{.name}}, we received your {{.kind}} registration. Our team will review it and email you the decision.", "", RecipientExplicit, true, ""),
+	EventAccountApproved:                ev(EventAccountApproved, "account", PriorityCritical, "Account Approved", "Your account has been approved. Welcome!", "", RecipientExplicit, true, ""),
+	EventAccountRejected:                ev(EventAccountRejected, "account", PriorityCritical, "Account Not Approved", "Your account was not approved.", "", RecipientExplicit, true, ""),
+	EventAccountNewLogin:                ev(EventAccountNewLogin, "account", PriorityNormal, "New Login", "Access user {{.email}} logged in.", "", RecipientExplicit, false, ""),
+	EventAccountProfileIncomplete:       ev(EventAccountProfileIncomplete, "account", PriorityLow, "Profile Incomplete", "Complete your profile to appear in more results.", "", RecipientExplicit, false, ""),
+	EventAccountAccessGranted:           ev(EventAccountAccessGranted, "account", PriorityNormal, "Access Granted", "Access has been granted to {{.email}}.", "", RecipientExplicit, false, ""),
+	EventAccountAccessRemoved:           ev(EventAccountAccessRemoved, "account", PriorityNormal, "Access Removed", "Access was removed for {{.email}}.", "", RecipientExplicit, false, ""),
+	EventAccountPasswordChanged:         ev(EventAccountPasswordChanged, "account", PriorityCritical, "Password Changed", "Your password was changed.", "", RecipientExplicit, true, ""),
+	EventAccountEmailChanged:            ev(EventAccountEmailChanged, "account", PriorityCritical, "Email Updated", "Your email was changed.", "", RecipientExplicit, true, ""),
+	EventContentCreatedOwn:              ev(EventContentCreatedOwn, "content", PriorityLow, "{{.what}} Created", "Your {{.what}} \"{{.title}}\" was created.", "", RecipientExplicit, false, ""),
+	EventSystemAnnouncement:             ev(EventSystemAnnouncement, "system", PriorityCritical, "{{.title}}", "{{.body}}", "{{.link}}", RecipientExplicit, false, ""),
+	EventSystemInquiryReplied:           ev(EventSystemInquiryReplied, "system", PriorityNormal, "Inquiry Update", "Response received regarding your inquiry: {{.subject}}", "/user/inquiries", RecipientExplicit, true, ""),
+	EventSupportTicketReply:             ev(EventSupportTicketReply, "system", PriorityNormal, "Support replied to your request", "Support replied to {{.code}}: {{.subject}}", "/user/dashboard/faq", RecipientExplicit, true, ""),
+	EventSupportTicketResolved:          ev(EventSupportTicketResolved, "system", PriorityNormal, "Your support request was resolved", "{{.code}}: {{.subject}} was marked resolved.", "/user/dashboard/faq", RecipientExplicit, true, ""),
+	EventSystemInquiryReceived:          ev(EventSystemInquiryReceived, "moderation", PriorityNormal, "New Inquiry", "{{.name}} ({{.email}}): {{.subject}}", "", RecipientRole, false, ""),
+	EventSocialReviewReported:           ev(EventSocialReviewReported, "moderation", PriorityNormal, "Review Reported", "Review #{{.review_id}} reported: {{.reason}}", "", RecipientRole, false, ""),
+	EventModerationForumReport:          ev(EventModerationForumReport, "moderation", PriorityNormal, "Forum Content Reported", "{{.kind}} #{{.id}} reported: {{.reason}}", "", RecipientRole, false, ""),
+	EventModerationFeedback:             ev(EventModerationFeedback, "moderation", PriorityLow, "New Feedback", "Feedback received from {{.name}}.", "", RecipientRole, false, ""),
+	EventSystemClaimSubmitted:           ev(EventSystemClaimSubmitted, "moderation", PriorityNormal, "College Claim Submitted", "{{.college}} claimed by {{.email}}.", "", RecipientRole, false, ""),
+	EventSystemProviderPending:          ev(EventSystemProviderPending, "moderation", PriorityNormal, "Provider Pending Approval", "{{.name}} registered and awaits approval.", "", RecipientRole, false, ""),
+	EventSystemInstitutionPending:       ev(EventSystemInstitutionPending, "moderation", PriorityNormal, "Institution Pending Approval", "{{.name}} registered and awaits approval.", "", RecipientRole, false, ""),
 
 	// P2 keys (docs/notification-system/06-notification-taxonomy.md). All RecipientExplicit.
 	EventAccountNewDeviceLogin:       ev(EventAccountNewDeviceLogin, "account", PriorityLow, "New Device Login", "Your account was just signed in from a new device ({{.email}}). If this wasn't you, change your password.", "/user/security", RecipientExplicit, true, ""),
