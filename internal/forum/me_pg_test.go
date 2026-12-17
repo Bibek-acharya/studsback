@@ -382,3 +382,15 @@ func TestAwardFailureDoesNotFailThePublish(t *testing.T) {
 		t.Fatalf("%d %v", code, data)
 	}
 }
+
+func TestReplacingDraftImageDeletesTheOldFile(t *testing.T) {
+	e := newMeEnv(t)
+	var deleted []string
+	e.svc.deleteObject = func(key string) error { deleted = append(deleted, key); return nil }
+	d := ForumDraft{UserID: 1, Title: "with image", ImageURL: "/uploads/forum/old.jpg"}
+	e.db.Create(&d)
+	code, _ := e.student("PUT", fmt.Sprintf("/me/drafts/%d", d.ID), map[string]any{"title": "with image", "image_url": "/uploads/forum/new.jpg"})
+	if code != 200 || fmt.Sprint(deleted) != "[forum/old.jpg]" {
+		t.Fatalf("code %d, deleted %v", code, deleted)
+	}
+}

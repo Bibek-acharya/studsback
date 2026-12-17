@@ -144,12 +144,13 @@ func (s *Service) ownDraft(db *gorm.DB, userID, id uint) (*ForumDraft, error) {
 
 func (s *Service) UpdateDraft(userID, id uint, req DraftRequest) (*ForumDraft, error) {
 	var out *ForumDraft
+	var previous string
 	err := s.repo.db.Transaction(func(tx *gorm.DB) error {
 		d, err := s.ownDraft(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
 		if err != nil {
 			return err
 		}
-		previous := d.ImageURL
+		previous = d.ImageURL
 		if err := s.draftFromRequest(d, req); err != nil {
 			return err
 		}
@@ -157,12 +158,16 @@ func (s *Service) UpdateDraft(userID, id uint, req DraftRequest) (*ForumDraft, e
 			return err
 		}
 		out = d
-		if previous != d.ImageURL {
-			defer func() { go s.deletePostFiles(ForumPost{ImageURL: previous}) }()
-		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	// After the commit, so the reference check no longer sees the old value.
+	if previous != out.ImageURL {
+		s.deletePostFiles(ForumPost{ImageURL: previous})
+	}
+	return out, nil
 }
 
 func (s *Service) DeleteDraft(userID, id uint) error {
