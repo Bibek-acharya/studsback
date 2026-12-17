@@ -914,11 +914,10 @@ func mapPostToResponse(post ForumPost) PostResponse {
 
 	if post.User.ID != 0 {
 		resp.UserName = post.User.FirstName + " " + post.User.LastName
-		resp.User = &UserInfo{
+		resp.User = &AuthorInfo{
 			ID:        post.User.ID,
 			FirstName: post.User.FirstName,
 			LastName:  post.User.LastName,
-			Email:     post.User.Email,
 			ImageURL:  post.User.ImageURL,
 		}
 	}

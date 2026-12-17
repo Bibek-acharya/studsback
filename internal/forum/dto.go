@@ -66,7 +66,7 @@ type PostResponse struct {
 	CreatedAt    string            `json:"created_at"`
 	UpdatedAt    string            `json:"updated_at"`
 	UserID       uint              `json:"user_id"`
-	User         *UserInfo         `json:"user"`
+	User         *AuthorInfo       `json:"user"`
 	UserName     string            `json:"user_name"`
 	CommunityID  uint              `json:"community_id"`
 	Community    *CommunityResponse `json:"community"`
@@ -130,6 +130,15 @@ type AdminForumReportResponse struct {
 	Reporter  UserInfo     `json:"reporter"`
 	Reasons   []string     `json:"reasons"`
 	OtherText string       `json:"other_text"`
+}
+
+// AuthorInfo is a post's author as shown to anyone, including logged-out
+// visitors. It deliberately has no email field; UserInfo is for admin responses.
+type AuthorInfo struct {
+	ID        uint   `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	ImageURL  string `json:"image_url"`
 }
 
 type UserInfo struct {
