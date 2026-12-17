@@ -1,0 +1,90 @@
+package invites
+
+import (
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// lockReferrer serialises everything that reads or changes one student's quota
+// or invites until tx ends. Without it two requests can both see 19 of 20.
+func lockReferrer(tx *gorm.DB, referrerID uint) error {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "studsphere/invites/referrer/%d", referrerID)
+	return tx.Exec(`SELECT pg_advisory_xact_lock(?)`, int64(h.Sum64())).Error
+}
+
+// checkQuota returns a *limitError when another send would exceed the daily or
+// the monthly limit. When both apply it reports the one that lasts longer.
+func checkQuota(tx *gorm.DB, referrerID uint, now time.Time) error {
+	var worst *limitError
+	for _, rule := range []struct {
+		code   string
+		limit  int64
+		window time.Duration
+	}{
+		{"daily_limit", DailyLimit, 24 * time.Hour},
+		{"monthly_limit", MonthlyLimit, 30 * 24 * time.Hour},
+	} {
+		inWindow := func() *gorm.DB {
+			return tx.Model(&InviteSend{}).Where("referrer_user_id = ? AND sent_at > ?", referrerID, now.Add(-rule.window))
+		}
+		var n int64
+		if err := inWindow().Count(&n).Error; err != nil {
+			return err
+		}
+		if n < rule.limit {
+			continue
+		}
+		// Room opens when the (n-limit+1)th oldest row leaves the window.
+		var row InviteSend
+		if err := inWindow().Order("sent_at ASC").Offset(int(n - rule.limit)).Take(&row).Error; err != nil {
+			return err
+		}
+		if wait := row.SentAt.Add(rule.window).Sub(now); worst == nil || wait > worst.retryAfter {
+			worst = &limitError{code: rule.code, retryAfter: wait}
+		}
+	}
+	if worst != nil {
+		return worst
+	}
+	return nil
+}
+
+// activeInvite returns the referrer's non-cancelled row for email, or nil.
+func activeInvite(tx *gorm.DB, referrerID uint, email string) (*Invite, error) {
+	var inv Invite
+	err := tx.Where("referrer_user_id = ? AND email_normalized = ? AND status <> ?", referrerID, email, StatusCancelled).Take(&inv).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func ownedInvite(tx *gorm.DB, referrerID, id uint) (*Invite, error) {
+	var inv Invite
+	err := tx.Where("id = ? AND referrer_user_id = ?", id, referrerID).Take(&inv).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func isSuppressed(tx *gorm.DB, emailHash string) (bool, error) {
+	var n int64
+	err := tx.Model(&Suppression{}).Where("email_hash = ?", emailHash).Count(&n).Error
+	return n > 0, err
+}
+
+func recordSend(tx *gorm.DB, inv *Invite, now time.Time) error {
+	return tx.Create(&InviteSend{InviteID: inv.ID, ReferrerUserID: inv.ReferrerUserID, SentAt: now}).Error
+}

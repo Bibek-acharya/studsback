@@ -96,7 +96,7 @@ func handleGenericTask(ctx context.Context, task *asynq.Task) error {
 		return err
 	}
 
-	return sendEmail(payload.To, payload.Subject, payload.HTML)
+	return deliver(payload.To, payload.Subject, payload.HTML, payload.Private)
 }
 
 func handleReviewTask(ctx context.Context, task *asynq.Task) error {
@@ -110,6 +110,10 @@ func handleReviewTask(ctx context.Context, task *asynq.Task) error {
 }
 
 func sendEmail(to, subject, htmlBody string) error {
+	return deliver(to, subject, htmlBody, false)
+}
+
+func deliver(to, subject, htmlBody string, private bool) error {
 	cfg := config.AppConfig
 	if cfg == nil {
 		return fmt.Errorf("config not loaded")
@@ -146,14 +150,25 @@ func sendEmail(to, subject, htmlBody string) error {
 	}
 
 	addr := smtpHost + ":" + smtpPort
-	log.Printf("Sending email to %s via %s", to, addr)
+	if !private {
+		log.Printf("Sending email to %s via %s", to, addr)
+	}
 
 	if err := smtp.SendMail(addr, auth, smtpUser, []string{to}, msg); err != nil {
+		if private {
+			// An SMTP reply often quotes the recipient, so the error text is dropped.
+			logger.Error("Failed to send private email")
+			return fmt.Errorf("failed to send private email")
+		}
 		logger.Error("Failed to send email", "to", to, "error", err)
 		return fmt.Errorf("failed to send email: %w", err)
 	}
 
-	logger.Info("Email sent successfully", "to", to, "subject", subject)
+	if private {
+		logger.Info("Private email sent successfully")
+	} else {
+		logger.Info("Email sent successfully", "to", to, "subject", subject)
+	}
 	return nil
 }
 

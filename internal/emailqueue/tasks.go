@@ -13,6 +13,8 @@ type Payload struct {
 	Subject string `json:"subject"`
 	HTML    string `json:"html"`
 	From    string `json:"from,omitempty"`
+	// Private keeps the recipient and subject out of logs and task errors.
+	Private bool `json:"private,omitempty"`
 }
 
 type OTPEmailPayload struct {

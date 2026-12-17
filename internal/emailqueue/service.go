@@ -99,6 +99,16 @@ func EnqueueWelcomeEmail(to, firstName string, verifyToken string) error {
 }
 
 func EnqueueGenericEmail(to, subject, html string) error {
+	return enqueueHTML(to, subject, html, false)
+}
+
+// EnqueuePrivateEmail is EnqueueGenericEmail for mail to an address that must
+// not appear in logs, such as someone a student invited.
+func EnqueuePrivateEmail(to, subject, html string) error {
+	return enqueueHTML(to, subject, html, true)
+}
+
+func enqueueHTML(to, subject, html string, private bool) error {
 	if Queue == nil {
 		return fmt.Errorf("asynq not initialized")
 	}
@@ -113,6 +123,7 @@ func EnqueueGenericEmail(to, subject, html string) error {
 		Subject: subject,
 		HTML:    html,
 		From:    from,
+		Private: private,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to marshal payload: %w", err)
@@ -124,7 +135,11 @@ func EnqueueGenericEmail(to, subject, html string) error {
 		return fmt.Errorf("failed to enqueue task: %w", err)
 	}
 
-	logger.Info("Generic email enqueued", "to", to, "subject", subject)
+	if private {
+		logger.Info("Private email enqueued")
+	} else {
+		logger.Info("Generic email enqueued", "to", to, "subject", subject)
+	}
 	return nil
 }
 

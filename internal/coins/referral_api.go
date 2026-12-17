@@ -314,6 +314,22 @@ func (a *ReferralAPI) inviteLink(code string) *string {
 	return &link
 }
 
+// LinkForUser returns the shareable link GET /api/v1/referrals reports for
+// userID, or "" where that endpoint reports null (no code yet, or no base URL).
+func (a *ReferralAPI) LinkForUser(ctx context.Context, userID uint) (string, error) {
+	if a == nil || a.svc == nil {
+		return "", ErrNoDatabase
+	}
+	code, err := a.svc.referralCodeFor(ctx, userID)
+	if err != nil || code == nil {
+		return "", err
+	}
+	if link := a.inviteLink(*code); link != nil {
+		return *link, nil
+	}
+	return "", nil
+}
+
 // statsFor is §2.4's stats block, with expired counted separately.
 //
 // Two reads and an arithmetic identity. Clawedback is counted into Qualified, because

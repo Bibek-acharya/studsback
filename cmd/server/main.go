@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +33,7 @@ import (
 	"studsphere/backend/internal/follow"
 	"studsphere/backend/internal/forum"
 	"studsphere/backend/internal/institution"
+	"studsphere/backend/internal/invites"
 	"studsphere/backend/internal/jobs"
 	"studsphere/backend/internal/location"
 	"studsphere/backend/internal/messaging"
@@ -105,6 +108,35 @@ type profileCompletionAdapter struct {
 
 func (a *profileCompletionAdapter) ProfileComplete(ctx context.Context, userID uint) (bool, error) {
 	return a.svc.ProfileComplete(ctx, userID)
+}
+
+// inviteDeps wires internal/invites to the accounts table, the referral link
+// and the mail queue.
+func inviteDeps(db *gorm.DB, referrals *coins.ReferralAPI, jwtSecret, frontendURL string) invites.Deps {
+	userColumn := func(query string) func(context.Context, uint) (string, error) {
+		return func(ctx context.Context, userID uint) (string, error) {
+			var values []string
+			if err := db.WithContext(ctx).Raw(query, userID).Scan(&values).Error; err != nil {
+				return "", err
+			}
+			if len(values) == 0 {
+				return "", gorm.ErrRecordNotFound
+			}
+			return values[0], nil
+		}
+	}
+	// Derived, so invite hashes and opt-out tokens never share a key with sessions.
+	mac := hmac.New(sha256.New, []byte(jwtSecret))
+	mac.Write([]byte("studsphere/invites/secret/v1"))
+	return invites.Deps{
+		Link:        referrals.LinkForUser,
+		FirstName:   userColumn(`SELECT first_name FROM users WHERE id = ? AND deleted_at IS NULL`),
+		OwnEmail:    userColumn(`SELECT email FROM users WHERE id = ? AND deleted_at IS NULL`),
+		Enqueue:     emailqueue.EnqueuePrivateEmail,
+		QueueReady:  func() bool { return emailqueue.Queue != nil },
+		Tokens:      invites.NewTokens(mac.Sum(nil)),
+		FrontendURL: frontendURL,
+	}
 }
 
 // phoneOnFileAdapter answers coins.PhoneVerification from the student's stored phone.
@@ -1053,8 +1085,25 @@ func main() {
 	// The invite base URL is config.AppConfig.FrontendURL rather than a constant
 	// here, because a shareable link assembled from a guessed host is a broken invite
 	// on every deployment that is not localhost.
-	coins.RegisterReferralRoutes(router, authMW,
-		coins.NewReferralAPI(referralSvc, config.AppConfig.FrontendURL))
+	referralAPI := coins.NewReferralAPI(referralSvc, config.AppConfig.FrontendURL)
+	coins.RegisterReferralRoutes(router, authMW, referralAPI)
+
+	// Email invites carrying that same link. A failure here costs the feature,
+	// not the server: the routes stay unregistered. Postgres only, because the
+	// send limits are enforced under an advisory lock.
+	switch {
+	case config.IsSQLite:
+		logger.Warn("Email invites need PostgreSQL; invite routes not registered")
+	case config.AppConfig.JWTSecret == "":
+		logger.Error("JWT secret is empty; invite routes not registered")
+	default:
+		if err := invites.EnsureSchema(db); err != nil {
+			logger.Error("Failed to migrate invite tables; invite routes not registered", "error", err)
+			break
+		}
+		invites.RegisterRoutes(router, authMW, invites.NewHandler(invites.NewService(db,
+			inviteDeps(db, referralAPI, config.AppConfig.JWTSecret, config.AppConfig.FrontendURL))))
+	}
 
 	// Mock tests: separate domain with nested questions/options. Browsing is
 	// public, submit + attempt results require auth, CRUD is superadmin-only.
