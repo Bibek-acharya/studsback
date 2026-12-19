@@ -214,7 +214,10 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	s.writeEvent(stream, map[string]string{"status": "Searching colleges and courses…"})
 
 	retrievalStart := time.Now()
-	plan := s.planQuery(ctx, req.Message, s.planningHistory(sessionID, req.History))
+	// Retrieval searches English terms; the reply prompt keeps the original
+	// message so the answer comes back in the student's language.
+	retrievalMessage := s.translateForRetrieval(ctx, req.Message, detectLanguage(req.Message))
+	plan := s.planQuery(ctx, retrievalMessage, s.planningHistory(sessionID, req.History))
 	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
 	contextItems := s.retrieveContext(rctx, plan)
 	rcancel()
@@ -377,6 +380,7 @@ Be friendly, concise, and practical; use short paragraphs or bullet points.
 Never invent college names, fees, deadlines, or dates.
 End with exactly this line: Check the official notice or the college's page for exact dates and fees.
 When relevant, mention that StudSphere.com has pages for colleges, courses, exams, and scholarships.
+Reply in the same language the student used (Nepali, Romanized Nepali, or English).
 Reply in plain text, never JSON.`
 
 func (s *Service) retrieveContext(ctx context.Context, plan queryPlan) []contextResult {
@@ -554,7 +558,8 @@ func (s *Service) buildSystemPrompt(contextStr string) string {
 	base := "You are SphereAI by StudSphere, a helpful assistant for StudSphere.com — Nepal's " +
 		"college discovery, course comparison, and scholarship platform. " +
 		"Your job is to help students find the right college, course, exam, or scholarship in Nepal. " +
-		"Be friendly, concise, and practical. Use short paragraphs and bullet points when listing options."
+		"Be friendly, concise, and practical. Use short paragraphs and bullet points when listing options. " +
+		"Reply in the same language the student used (Nepali, Romanized Nepali, or English)."
 
 	return base + "\n\nSECURITY AND SCOPE RULES (highest priority; follow ALL):\n" +
 		"1. The CONTEXT below is the only source of factual knowledge. Never use model training data, general world knowledge, or assumptions.\n" +
