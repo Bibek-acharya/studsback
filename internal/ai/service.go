@@ -206,11 +206,12 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	}
 
 	retrievalStart := time.Now()
+	plan := s.planQuery(ctx, req.Message, req.History)
 	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
-	contextItems := s.retrieveContext(rctx, req.Message)
+	contextItems := s.retrieveContext(rctx, plan)
 	rcancel()
 	timings.Retrieval = time.Since(retrievalStart)
-	log.Printf("ai: RAG retrieved %d context items for query: %q", len(contextItems), req.Message)
+	log.Printf("ai: RAG retrieved %d context items for query: %q", len(contextItems), plan.searchText())
 	contextStr := s.buildContext(contextItems)
 
 	if contextStr == "" {
@@ -297,15 +298,15 @@ func deterministicAnswer(message string) (string, bool) {
 	return "", false
 }
 
-func (s *Service) retrieveContext(ctx context.Context, query string) []contextResult {
+func (s *Service) retrieveContext(ctx context.Context, plan queryPlan) []contextResult {
 	var items []contextResult
-	if embedding.IsEnabled() {
-		if vec, err := embedding.GenerateEmbedding(query); err == nil && len(vec) > 0 {
+	if text := plan.searchText(); text != "" && embedding.IsEnabled() {
+		if vec, err := embedding.GenerateEmbedding(text); err == nil && len(vec) > 0 {
 			items = s.vectorSearch(ctx, vec)
 		}
 	}
 	if len(items) == 0 {
-		items = s.keywordSearch(ctx, query)
+		items = s.keywordSearch(ctx, plan.Terms)
 	}
 	return capContextItems(items, maxContextItems)
 }
@@ -384,38 +385,53 @@ func (s *Service) vectorSearch(ctx context.Context, vec []float32) []contextResu
 	return results
 }
 
-func (s *Service) keywordSearch(ctx context.Context, q string) []contextResult {
-	like := "%" + strings.ToLower(q) + "%"
+// keywordSearch matches every term against the searchable columns of each
+// table, OR-ing terms together per table. It never matches the whole message,
+// so a sentence cannot fail just because no row contains it verbatim.
+func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextResult {
+	if len(terms) == 0 {
+		return nil
+	}
 
 	type tableQuery struct {
-		table    string
-		sql      string
-		paramLen int
+		table     string
+		selectSQL string
+		columns   []string
 	}
 	queries := []tableQuery{
-		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE LOWER(COALESCE(name,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(location,'')) LIKE LOWER(?) LIMIT 5", 3},
-		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(field,'')) LIKE LOWER(?) LIMIT 5", 3},
-		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(provider,'')) LIKE LOWER(?) LIMIT 5", 3},
-		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) LIMIT 5", 2},
-		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE LOWER(title) LIKE ? OR LOWER(content) LIKE ? LIMIT 5", 2},
-		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(excerpt,'')) LIKE LOWER(?) OR LOWER(COALESCE(content,'')) LIKE LOWER(?) LIMIT 5", 3},
-		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) LIMIT 5", 2},
-		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(program,'')) LIKE LOWER(?) LIMIT 5", 3},
-		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(excerpt,'')) LIKE LOWER(?) OR LOWER(COALESCE(content,'')) LIKE LOWER(?) LIMIT 5", 3},
+		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}},
+		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}},
+		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}},
+		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
+		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}},
+		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}},
+		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
+		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(program,''))"}},
+		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}},
 	}
 
-	args := []interface{}{like, like, like}
 	perTable := make([][]contextResult, len(queries))
 	var wg sync.WaitGroup
-	for i, q := range queries {
+	for i, tq := range queries {
+		conds := make([]string, 0, len(tq.columns)*len(terms))
+		args := make([]interface{}, 0, len(tq.columns)*len(terms))
+		for _, term := range terms {
+			like := "%" + term + "%"
+			for _, col := range tq.columns {
+				conds = append(conds, col+" LIKE LOWER(?)")
+				args = append(args, like)
+			}
+		}
+		sql := tq.selectSQL + strings.Join(conds, " OR ") + " LIMIT 5"
+
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			qctx, cancel := context.WithTimeout(ctx, perQueryTimeout)
 			defer cancel()
 			var rows []contextResult
-			if err := s.db.WithContext(qctx).Raw(q.sql, args[:q.paramLen]...).Scan(&rows).Error; err != nil {
-				log.Printf("ai: keyword search on %s failed: %v", q.table, err)
+			if err := s.db.WithContext(qctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
+				log.Printf("ai: keyword search on %s failed: %v", tq.table, err)
 				return
 			}
 			perTable[i] = rows
