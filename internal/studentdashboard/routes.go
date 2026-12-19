@@ -29,6 +29,9 @@ func RegisterRoutes(r *gin.Engine, authMW, roleMW gin.HandlerFunc, h *Handler) {
 			protected.DELETE("/bookmarks/:id", h.DeleteBookmark)
 			protected.GET("/bookmarks/:type", h.GetBookmarksByType)
 
+			protected.GET("/user/study-class", h.GetStudyClass)
+			protected.PUT("/user/study-class", h.SetStudyClass)
+
 			protected.GET("/dashboard/stats", h.GetDashboardStats)
 			protected.GET("/dashboard/recent-applications", h.GetRecentApplications)
 			protected.GET("/my-applications", h.GetMyApplications)

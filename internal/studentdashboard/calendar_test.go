@@ -34,7 +34,7 @@ func newCalEnv(t *testing.T) *calEnv {
 	}
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&CalendarEvent{}); err != nil {
+	if err := db.AutoMigrate(&CalendarEvent{}, &StudyClass{}); err != nil {
 		t.Fatal(err)
 	}
 	e := &calEnv{db: db, notes: &captureNotifier{}}

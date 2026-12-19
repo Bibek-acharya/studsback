@@ -41,8 +41,8 @@ import (
 	"studsphere/backend/internal/mocktests"
 	"studsphere/backend/internal/notification"
 	"studsphere/backend/internal/pressmedia"
-	"studsphere/backend/internal/ratings"
 	"studsphere/backend/internal/projectshiksha"
+	"studsphere/backend/internal/ratings"
 	"studsphere/backend/internal/review"
 	"studsphere/backend/internal/scholarship"
 	"studsphere/backend/internal/scholarshipprovider"
@@ -317,6 +317,7 @@ func main() {
 		&scholarshipprovider.ProviderVolunteer{},
 		&scholarshipprovider.VolunteerApplication{},
 		&studentdashboard.CalendarEvent{},
+		&studentdashboard.StudyClass{},
 		&studentdashboard.SphereInvite{},
 		&studentdashboard.Bookmark{},
 		&institution.InstitutionProgram{},
