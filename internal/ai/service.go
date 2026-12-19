@@ -145,6 +145,22 @@ func (s *Service) ListModels() ([]ModelInfo, error) {
 	return raw.Data, nil
 }
 
+// chatTimings records where a chat request spent its time, in the phases the
+// request budget applies to.
+type chatTimings struct {
+	Retrieval time.Duration
+	LLM       time.Duration
+	Validate  time.Duration
+	Total     time.Duration
+}
+
+// log writes the step timings line; result is one of answer, fallback or error.
+func (t chatTimings) log(result string) {
+	log.Printf("ai: timings retrieval_ms=%d llm_ms=%d validate_ms=%d total_ms=%d result=%s",
+		t.Retrieval.Milliseconds(), t.LLM.Milliseconds(), t.Validate.Milliseconds(),
+		t.Total.Milliseconds(), result)
+}
+
 // Chat streams a token-by-token reply to the supplied writer. It performs RAG
 // over the platform's content (colleges, scholarships, courses, etc.) and
 // forwards the assembled system prompt + history to an OpenAI-compatible
@@ -152,13 +168,31 @@ func (s *Service) ListModels() ([]ModelInfo, error) {
 //   - data: {"token":"..."}\n\n for each streamed chunk
 //   - data: {"done":true}\n\n when finished
 //   - data: {"error":"..."}\n\n on failure
-func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest) error {
+//
+// The whole request runs under LLMChatTimeout; retrieval gets its own shorter
+// sub-budget (AIRetrievalTimeout) so a slow lookup cannot consume the LLM's time.
+func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest) (err error) {
+	start := time.Now()
+	var timings chatTimings
+	result := "answer"
+	defer func() {
+		timings.Total = time.Since(start)
+		if err != nil {
+			result = "error"
+		}
+		timings.log(result)
+	}()
+
 	if !s.IsEnabled() {
 		return errors.New("LLM service is not configured (set LLM_ENABLED=true)")
 	}
 	if strings.TrimSpace(req.Message) == "" {
 		return errors.New("message is required")
 	}
+
+	ctx, cancel := context.WithTimeout(parent, config.AppConfig.LLMChatTimeout)
+	defer cancel()
+
 	sessionID := req.SessionID
 	if sessionID == "" {
 		sessionID = "default"
@@ -171,7 +205,11 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 		return nil
 	}
 
-	contextItems := s.retrieveContext(req.Message)
+	retrievalStart := time.Now()
+	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
+	contextItems := s.retrieveContext(rctx, req.Message)
+	rcancel()
+	timings.Retrieval = time.Since(retrievalStart)
 	log.Printf("ai: RAG retrieved %d context items for query: %q", len(contextItems), req.Message)
 	contextStr := s.buildContext(contextItems)
 
@@ -180,6 +218,7 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 		s.writeSSE(stream, fallbackMsg)
 		s.writeDone(stream)
 		log.Printf("ai: no context found — returning fallback without LLM call")
+		result = "fallback"
 		return nil
 	}
 
@@ -189,11 +228,13 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	// Buffer provider output until it passes validation.
 	onToken := func(string) {}
 
-	if err := s.acquireLLMSlot(parent); err != nil {
+	if err := s.acquireLLMSlot(ctx); err != nil {
 		return err
 	}
 	defer s.releaseLLMSlot()
-	reply, err := s.provider.StreamChat(parent, messages, onToken)
+	llmStart := time.Now()
+	reply, err := s.provider.StreamChat(ctx, messages, onToken)
+	timings.LLM = time.Since(llmStart)
 	if err != nil {
 		errPayload, _ := json.Marshal(map[string]string{"error": err.Error()})
 		fmt.Fprintf(stream, "data: %s\n\n", errPayload)
@@ -203,7 +244,9 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 		return err
 	}
 
+	validateStart := time.Now()
 	validated := s.validateResponse(reply, contextItems)
+	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
 	s.writeSSE(stream, validated)
 
@@ -254,20 +297,20 @@ func deterministicAnswer(message string) (string, bool) {
 	return "", false
 }
 
-func (s *Service) retrieveContext(query string) []contextResult {
+func (s *Service) retrieveContext(ctx context.Context, query string) []contextResult {
 	var items []contextResult
 	if embedding.IsEnabled() {
 		if vec, err := embedding.GenerateEmbedding(query); err == nil && len(vec) > 0 {
-			items = s.vectorSearch(vec)
+			items = s.vectorSearch(ctx, vec)
 		}
 	}
 	if len(items) == 0 {
-		items = s.keywordSearch(query)
+		items = s.keywordSearch(ctx, query)
 	}
 	return items
 }
 
-func (s *Service) vectorSearch(vec []float32) []contextResult {
+func (s *Service) vectorSearch(ctx context.Context, vec []float32) []contextResult {
 	var results []contextResult
 	vectorStr := embedding.Float32SliceToPgVector(vec)
 
@@ -290,7 +333,7 @@ func (s *Service) vectorSearch(vec []float32) []contextResult {
 
 	for _, q := range queries {
 		var rows []contextResult
-		if err := s.db.Raw(q.sql).Scan(&rows).Error; err != nil {
+		if err := s.db.WithContext(ctx).Raw(q.sql).Scan(&rows).Error; err != nil {
 			log.Printf("ai: vector search on %s failed: %v", q.table, err)
 			continue
 		}
@@ -299,7 +342,7 @@ func (s *Service) vectorSearch(vec []float32) []contextResult {
 	return results
 }
 
-func (s *Service) keywordSearch(q string) []contextResult {
+func (s *Service) keywordSearch(ctx context.Context, q string) []contextResult {
 	var results []contextResult
 	like := "%" + strings.ToLower(q) + "%"
 
@@ -324,7 +367,7 @@ func (s *Service) keywordSearch(q string) []contextResult {
 		var rows []contextResult
 		var err error
 		args := []interface{}{like, like, like}
-		err = s.db.Raw(q.sql, args[:q.paramLen]...).Scan(&rows).Error
+		err = s.db.WithContext(ctx).Raw(q.sql, args[:q.paramLen]...).Scan(&rows).Error
 		if err != nil {
 			log.Printf("ai: keyword search on %s failed: %v", q.table, err)
 			continue

@@ -1,9 +1,79 @@
 package ai
 
 import (
+	"bytes"
+	"context"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"studsphere/backend/internal/shared/config"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 )
+
+type fakeProvider struct {
+	block bool
+	reply string
+}
+
+func (p *fakeProvider) StreamChat(ctx context.Context, msgs []Message, onToken func(string)) (string, error) {
+	if p.block {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	onToken(p.reply)
+	return p.reply, nil
+}
+
+// newFakeService builds a Service around a fake provider for Chat tests.
+func newFakeService(p Provider) *Service {
+	return &Service{
+		provider:     p,
+		sessions:     map[string][]Message{},
+		sessionLocks: map[string]*sync.Mutex{},
+		llmSlots:     make(chan struct{}, 1),
+		httpClient:   &http.Client{},
+	}
+}
+
+// seededDB is an in-memory database holding one college row, so retrieval
+// finds context and Chat reaches the provider.
+func seededDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text)`).Error; err != nil {
+		t.Fatalf("create colleges: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO colleges (id, name, description, location) VALUES (1, 'KIST College', 'KIST offers BIT and BSc CSIT.', 'Kathmandu')`).Error; err != nil {
+		t.Fatalf("seed colleges: %v", err)
+	}
+	return db
+}
+
+func TestChatRespectsRequestBudget(t *testing.T) {
+	s := newFakeService(&fakeProvider{block: true})
+	s.db = seededDB(t)
+	cfg := &config.Config{LLMEnabled: true, LLMChatTimeout: 80 * time.Millisecond, AIRetrievalTimeout: 50 * time.Millisecond, LLMMaxConcurrent: 1}
+	config.AppConfig = cfg
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	start := time.Now()
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST College"})
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Chat took %s, want under the 1s budget", elapsed)
+	}
+	if !strings.Contains(buf.String(), "error") {
+		t.Fatalf("expected an SSE error event, got %q", buf.String())
+	}
+}
 
 func TestValidateResponse(t *testing.T) {
 	s := &Service{}

@@ -54,6 +54,13 @@ type Config struct {
 	LLMModel         string
 	LLMAPIKey        string
 	LLMMaxConcurrent int
+	// LLMChatTimeout is the hard budget for one chat request, from the
+	// request's own deadline through retrieval, the LLM call and validation.
+	LLMChatTimeout time.Duration
+	// AIRetrievalTimeout is the sub-budget for the retrieval phase inside a
+	// chat request, so a slow database or embedding call cannot eat the whole
+	// chat budget.
+	AIRetrievalTimeout time.Duration
 
 	GeminiAPIKey string
 	GeminiModel  string
@@ -207,6 +214,9 @@ func Load() {
 		LLMModel:         getEnv("LLM_MODEL", "openai/gpt-4o-mini"),
 		LLMAPIKey:        getAPIKey(),
 		LLMMaxConcurrent: getEnvInt("LLM_MAX_CONCURRENT_REQUESTS", 4),
+
+		LLMChatTimeout:     time.Duration(getEnvInt("LLM_CHAT_TIMEOUT_SECONDS", 60)) * time.Second,
+		AIRetrievalTimeout: time.Duration(getEnvInt("AI_RETRIEVAL_TIMEOUT_SECONDS", 10)) * time.Second,
 
 		GeminiAPIKey: getEnv("GEMINI_API_KEY", ""),
 		GeminiModel:  getEnv("GEMINI_MODEL", "gemini-2.0-flash-lite"),
