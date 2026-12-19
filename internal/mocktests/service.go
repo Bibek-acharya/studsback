@@ -634,6 +634,7 @@ func formatTime(t time.Time) string {
 type ProgressDTO struct {
 	Taken          int                 `json:"taken"`
 	AveragePercent int                 `json:"average_percent"`
+	BestPercent    int                 `json:"best_percent"`
 	Last           *ProgressAttemptDTO `json:"last"`
 }
 
@@ -654,7 +655,7 @@ func (s *Service) GetProgress(userID uint) (*ProgressDTO, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &ProgressDTO{Taken: summary.Taken, AveragePercent: summary.AveragePercent}
+	out := &ProgressDTO{Taken: summary.Taken, AveragePercent: summary.AveragePercent, BestPercent: summary.BestPercent}
 	if summary.Last != nil {
 		l := summary.Last
 		out.Last = &ProgressAttemptDTO{
@@ -663,4 +664,12 @@ func (s *Service) GetProgress(userID uint) (*ProgressDTO, error) {
 		}
 	}
 	return out, nil
+}
+
+// historyLimit caps the dashboard's history table.
+const historyLimit = 200
+
+// GetHistory returns the signed-in student's graded runs, newest first.
+func (s *Service) GetHistory(userID uint) ([]HistoryAttempt, error) {
+	return s.repo.AttemptHistory(userID, historyLimit)
 }

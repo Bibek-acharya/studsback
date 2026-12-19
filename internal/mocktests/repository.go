@@ -314,6 +314,7 @@ func (r *Repository) FindAttemptByID(id uint) (*MockAttempt, error) {
 type ProgressSummary struct {
 	Taken          int
 	AveragePercent int
+	BestPercent    int
 	Last           *ProgressAttempt
 }
 
@@ -326,6 +327,59 @@ type ProgressAttempt struct {
 	Total     int
 	Percent   int
 	At        time.Time
+}
+
+// HistoryAttempt is one graded run in the student's history.
+type HistoryAttempt struct {
+	AttemptID  uint      `json:"attempt_id"`
+	TestID     uint      `json:"test_id"`
+	Title      string    `json:"title"`
+	Subject    string    `json:"subject"`
+	Difficulty string    `json:"difficulty"`
+	Score      int       `json:"score"`
+	Total      int       `json:"total_questions"`
+	Percent    int       `json:"percent"`
+	At         time.Time `json:"at"`
+}
+
+// AttemptHistory lists the student's own graded runs, newest first, capped at
+// limit. A run whose test was since deleted keeps its score under the title
+// "Mock test". The result is never nil.
+func (r *Repository) AttemptHistory(userID uint, limit int) ([]HistoryAttempt, error) {
+	var rows []struct {
+		ID         uint
+		MockTestID uint
+		Score      int
+		Total      int
+		CreatedAt  time.Time
+		Title      string
+		Subject    string
+		Difficulty string
+	}
+	err := r.db.Table("mock_attempts AS a").
+		Select("a.id, a.mock_test_id, a.score, a.total_questions AS total, a.created_at, COALESCE(t.title, '') AS title, COALESCE(t.subject, '') AS subject, COALESCE(t.difficulty, '') AS difficulty").
+		Joins("LEFT JOIN mock_tests t ON t.id = a.mock_test_id AND t.deleted_at IS NULL").
+		Where("a.user_id = ?", userID).
+		Order("a.created_at DESC, a.id DESC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HistoryAttempt, 0, len(rows))
+	for _, row := range rows {
+		title := row.Title
+		if title == "" {
+			title = "Mock test"
+		}
+		out = append(out, HistoryAttempt{
+			AttemptID: row.ID, TestID: row.MockTestID, Title: title,
+			Subject: row.Subject, Difficulty: row.Difficulty,
+			Score: row.Score, Total: row.Total,
+			Percent: percentOf(row.Score, row.Total), At: row.CreatedAt,
+		})
+	}
+	return out, nil
 }
 
 func percentOf(score, total int) int {
@@ -363,7 +417,11 @@ func (r *Repository) ProgressForUser(userID uint) (*ProgressSummary, error) {
 	}
 	sum := 0
 	for _, row := range rows {
-		sum += percentOf(row.Score, row.Total)
+		pct := percentOf(row.Score, row.Total)
+		sum += pct
+		if pct > out.BestPercent {
+			out.BestPercent = pct
+		}
 	}
 	out.AveragePercent = (sum + len(rows)/2) / len(rows)
 	first := rows[0]

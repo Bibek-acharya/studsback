@@ -115,6 +115,7 @@ func TestMockTestRouteSurfaceIsExactlyThis(t *testing.T) {
 		// The student's own attempt count and averages. Aggregates only: no
 		// question, option or answer key is in the payload.
 		"GET /api/v1/user/mock-test-progress",
+		"GET /api/v1/user/mock-test-history",
 		// Grading. Not the gate; it asks the gate whether the student HOLDS
 		// the paper, so the answer key cannot be enumerated through it.
 		"POST /api/v1/mock-tests/:id/submit",

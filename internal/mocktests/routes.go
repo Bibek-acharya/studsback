@@ -55,6 +55,7 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 
 		// The student's own progress summary for the dashboard.
 		v1.GET("/user/mock-test-progress", authMW, h.GetProgress)
+		v1.GET("/user/mock-test-history", authMW, h.GetHistory)
 
 		// Admin CRUD (superadmin/super_admin only).
 		admin := v1.Group("/admin/mock-tests")

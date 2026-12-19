@@ -411,3 +411,19 @@ func (h *Handler) GetProgress(c *gin.Context) {
 	}
 	response.Success(c, http.StatusOK, "Mock test progress fetched successfully", progress)
 }
+
+// GetHistory is GET /api/v1/user/mock-test-history — every graded run of the
+// signed-in student, newest first.
+func (h *Handler) GetHistory(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	history, err := h.service.GetHistory(userID)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch mock test history")
+		return
+	}
+	response.Success(c, http.StatusOK, "Mock test history fetched successfully", gin.H{"attempts": history})
+}
