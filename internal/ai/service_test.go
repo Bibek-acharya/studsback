@@ -85,12 +85,17 @@ func TestChatRespectsRequestBudget(t *testing.T) {
 
 	var buf bytes.Buffer
 	start := time.Now()
-	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST College"})
+	err := s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST College"})
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("Chat took %s, want under the 1s budget", elapsed)
 	}
-	if !strings.Contains(buf.String(), "error") {
-		t.Fatalf("expected an SSE error event, got %q", buf.String())
+	if err == nil {
+		t.Fatal("want the request budget to end the chat with an error")
+	}
+	// The handler owns the SSE error event (with the friendlier message), so
+	// the service must not write one of its own.
+	if strings.Contains(buf.String(), `"error"`) {
+		t.Fatalf("service wrote an error event the handler will duplicate: %q", buf.String())
 	}
 }
 
@@ -188,6 +193,22 @@ func TestDeterministicAnswer(t *testing.T) {
 	}
 	if !strings.Contains(answer, "Sphere AI by Studsphere") {
 		t.Fatalf("greeting should contain the brand name, got %q", answer)
+	}
+}
+
+func TestAnswerCacheTTLZeroDisables(t *testing.T) {
+	prev := config.AppConfig
+	config.AppConfig = &config.Config{AICacheTTLMinutes: 0}
+	t.Cleanup(func() { config.AppConfig = prev })
+
+	ttl := answerCacheTTL()
+	if ttl != 0 {
+		t.Fatalf("answerCacheTTL() = %s, want 0 (disabled)", ttl)
+	}
+	cache := newAnswerCache(ttl, time.Now)
+	cache.Set("key", "value")
+	if _, ok := cache.Get("key"); ok {
+		t.Fatal("a zero TTL must disable the cache")
 	}
 }
 
