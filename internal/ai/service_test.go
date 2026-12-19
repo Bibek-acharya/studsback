@@ -67,7 +67,7 @@ func seededDB(t *testing.T) *gorm.DB {
 		t.Fatalf("get sql db: %v", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text)`).Error; err != nil {
+	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text, deleted_at datetime)`).Error; err != nil {
 		t.Fatalf("create colleges: %v", err)
 	}
 	if err := db.Exec(`INSERT INTO colleges (id, name, description, location) VALUES (12, 'KIST College', 'KIST offers BIT and BSc CSIT.', 'Kathmandu')`).Error; err != nil {
@@ -450,5 +450,64 @@ func TestOffTopicQuestionGetsScopeReplyEvenWhenSomethingMatched(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), offTopicReply) {
 		t.Fatalf("stream = %q, want the scope reply", buf.String())
+	}
+}
+
+func seedCourses(t *testing.T, s *Service) {
+	t.Helper()
+	if err := s.db.Exec(`CREATE TABLE courses (id integer primary key, title text, description text, field text,
+		level text, duration text, est_fee text, affiliation text, eligibility_text text, career_path text, deleted_at datetime)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`INSERT INTO courses (id, title, description, field, level, duration, est_fee, affiliation, eligibility_text, career_path, deleted_at) VALUES
+		(122, 'BBA', '', '', '', '', '', '', '', '', '2026-09-01'),
+		(5, 'MBA in Finance', 'A BBA graduate can continue here for money matters.', 'Management', 'Master', '2 years', '', '', '', '', NULL),
+		(10, 'Bachelor of Business Administration (BBA)', 'Four-year management degree.', 'Management', 'Bachelor', '4 years', 'NPR 6,00,000', 'Tribhuvan University', 'Pass +2 with 45%', 'Manager, analyst', NULL)`).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A soft-deleted course must never reach the model, and among live matches the
+// course whose title matches comes first and carries its facts.
+func TestKeywordSearchSkipsDeletedAndRanksTitleMatchesWithFacts(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	seedCourses(t, s)
+
+	var courses []contextResult
+	for _, it := range s.keywordSearch(context.Background(), []string{"bba"}) {
+		if it.Type == "course" {
+			courses = append(courses, it)
+		}
+	}
+	if len(courses) != 2 {
+		t.Fatalf("courses = %+v, want the two live matches only", courses)
+	}
+	for _, c := range courses {
+		if c.ID == 122 {
+			t.Fatalf("soft-deleted course 122 was returned")
+		}
+	}
+	if courses[0].ID != 10 {
+		t.Errorf("first = %d, want 10 (title match) before 5 (description mention)", courses[0].ID)
+	}
+	for _, want := range []string{"4 years", "NPR 6,00,000", "Tribhuvan University", "Pass +2 with 45%", "Manager, analyst", "Four-year management degree."} {
+		if !strings.Contains(courses[0].Content, want) {
+			t.Errorf("content %q is missing %q", courses[0].Content, want)
+		}
+	}
+}
+
+func TestBuildContextStripsHTMLFromContent(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	out := s.buildContext([]contextResult{{
+		Type: "course", Title: "BBA", URL: "/course-finder/10",
+		Content: `Eligibility: <p><strong style="color: red">Applicants&nbsp;must</strong></p><ul><li>Pass +2 &amp; 45%</li></ul>`,
+	}})
+	if strings.ContainsAny(out, "<>") || strings.Contains(out, "&nbsp;") || strings.Contains(out, "&amp;") {
+		t.Fatalf("context still has markup: %q", out)
+	}
+	if !strings.Contains(out, "Applicants must Pass +2 & 45%") {
+		t.Fatalf("context = %q, want readable text with single spaces", out)
 	}
 }
