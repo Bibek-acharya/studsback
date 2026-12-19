@@ -45,6 +45,8 @@ var aiKeywordIndexes = []struct{ table, column, expression string }{
 	{"colleges", "name", "lower(coalesce(name,''))"},
 	{"colleges", "description", "lower(coalesce(description,''))"},
 	{"colleges", "location", "lower(coalesce(location,''))"},
+	{"institution_users", "institution_name", "lower(coalesce(institution_name,''))"},
+	{"institution_users", "about", "lower(coalesce(about,''))"},
 	{"courses", "title", "lower(coalesce(title,''))"},
 	{"courses", "description", "lower(coalesce(description,''))"},
 	{"courses", "field", "lower(coalesce(field,''))"},
