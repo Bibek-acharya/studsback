@@ -139,6 +139,17 @@ func normalizePoll(in []string) ([]string, error) {
 	return out, nil
 }
 
+// cleanTagFilter normalises a tag from a query string the way stored tags are
+// ("#NEB " -> "neb"). Anything that is not a single valid tag becomes "", which
+// means "no filter" rather than an error.
+func cleanTagFilter(raw string) string {
+	tags, err := normalizeTags([]string{raw})
+	if err != nil || len(tags) != 1 {
+		return ""
+	}
+	return tags[0]
+}
+
 func (s *Service) draftFromRequest(d *ForumDraft, req DraftRequest) error {
 	title := strings.TrimSpace(req.Title)
 	if title == "" || utf8.RuneCountInString(title) > maxTitleRunes {

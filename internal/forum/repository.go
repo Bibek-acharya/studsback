@@ -62,7 +62,7 @@ func (r *Repository) CreateCommunity(community *ForumCommunity) error {
 	return r.db.Create(community).Error
 }
 
-func (r *Repository) GetAllPosts(category, communityID string, currentUserID uint, limit, offset int) ([]ForumPost, int64, error) {
+func (r *Repository) GetAllPosts(category, communityID, tag string, currentUserID uint, limit, offset int) ([]ForumPost, int64, error) {
 	var posts []ForumPost
 	var total int64
 	query := r.db.Preload("User").Preload("Community")
@@ -98,6 +98,12 @@ func (r *Repository) GetAllPosts(category, communityID string, currentUserID uin
 			Where("forum_saves.user_id = ?", currentUserID)
 	} else if category != "" && category != "Home Feed" && category != "Latest" && category != "Trending" && category != "Feed" {
 		query = query.Where("category = ?", category)
+	}
+
+	if tag != "" {
+		// Tags are stored as a JSON array of normalised strings, so quoting the
+		// tag matches it exactly ("neb" never matches "nebula").
+		query = query.Where(`tags LIKE ? ESCAPE '\'`, `%"`+likeEscaper.Replace(tag)+`"%`)
 	}
 
 	countQuery := query.Session(&gorm.Session{})

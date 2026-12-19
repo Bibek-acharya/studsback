@@ -90,3 +90,29 @@ func TestDraftVideoIsKeptAliveAndCleanedUp(t *testing.T) {
 		t.Fatalf("delete: code %d, deleted %v", code, deleted)
 	}
 }
+
+func TestFeedFiltersByExactTag(t *testing.T) {
+	e := newMeEnv(t)
+	mk := func(title string, tags ...string) {
+		e.db.Create(&ForumPost{UserID: 1, CommunityID: e.general.ID, Category: "General", Title: title, Content: "c", Tags: tags})
+	}
+	mk("has neb", "neb", "chem")
+	mk("has nebula", "nebula")
+	mk("no tags")
+	got := func(query string) []string {
+		_, data := e.student("GET", "/posts?"+query, nil)
+		return titles(data)
+	}
+	if r := got("tag=neb"); fmt.Sprint(r) != "[has neb]" {
+		t.Fatalf("tag=neb -> %v, want only the exact tag", r)
+	}
+	if r := got("tag=%23NEB"); fmt.Sprint(r) != "[has neb]" {
+		t.Fatalf("tag=#NEB -> %v, want the normalised match", r)
+	}
+	if r := got("tag=%25"); len(r) != 0 {
+		t.Fatalf("a wildcard matched %v", r)
+	}
+	if r := got(""); len(r) != 3 {
+		t.Fatalf("no tag filter -> %v, want everything", r)
+	}
+}

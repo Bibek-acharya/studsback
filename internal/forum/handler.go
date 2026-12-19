@@ -134,7 +134,7 @@ func (h *Handler) GetForumPosts(c *gin.Context) {
 		limit = int(l)
 	}
 
-	posts, hasMore, err := h.service.GetForumPosts(category, communityID, currentUserID, page, limit)
+	posts, hasMore, err := h.service.GetForumPosts(category, communityID, c.Query("tag"), currentUserID, page, limit)
 	if err != nil {
 		response.Error(c, 500, err.Error())
 		return
