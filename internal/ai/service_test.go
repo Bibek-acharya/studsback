@@ -456,7 +456,7 @@ func TestOffTopicQuestionGetsScopeReplyEvenWhenSomethingMatched(t *testing.T) {
 func seedCourses(t *testing.T, s *Service) {
 	t.Helper()
 	if err := s.db.Exec(`CREATE TABLE courses (id integer primary key, title text, description text, field text,
-		level text, duration text, est_fee text, affiliation text, eligibility_text text, career_path text, deleted_at datetime)`).Error; err != nil {
+		level text, duration text, est_fee text, affiliation text, eligibility_text text, career_path text, status text DEFAULT 'published', deleted_at datetime)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.db.Exec(`INSERT INTO courses (id, title, description, field, level, duration, est_fee, affiliation, eligibility_text, career_path, deleted_at) VALUES
@@ -509,5 +509,29 @@ func TestBuildContextStripsHTMLFromContent(t *testing.T) {
 	}
 	if !strings.Contains(out, "Applicants must Pass +2 & 45%") {
 		t.Fatalf("context = %q, want readable text with single spaces", out)
+	}
+}
+
+// Several courses can share a title (BBS has five live rows). The draft one is
+// hidden, and of the published ones the richest comes first, so the answer links
+// the course page that actually has content.
+func TestKeywordSearchPrefersPublishedAndRichestAmongSameTitle(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	seedCourses(t, s)
+	if err := s.db.Exec(`INSERT INTO courses (id, title, description, status) VALUES
+		(3, 'Bachelor of Business Studies (BBS)', 'Draft copy, long long long long long long long long long long long long text.', 'draft'),
+		(22, 'Bachelor of Business Studies (BBS)', 'Short.', 'published'),
+		(191, 'Bachelor of Business Studies (BBS)', 'The fullest description of the BBS degree with admission details.', 'published')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var ids []uint
+	for _, it := range s.keywordSearch(context.Background(), []string{"bbs"}) {
+		if it.Type == "course" {
+			ids = append(ids, it.ID)
+		}
+	}
+	if len(ids) != 2 || ids[0] != 191 || ids[1] != 22 {
+		t.Fatalf("course ids = %v, want [191 22] (draft 3 hidden, richest first)", ids)
 	}
 }

@@ -630,7 +630,7 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 		// is empty), and /find-college/<id> accepts that id.
 		{"institution_users", "SELECT id, institution_name as title, COALESCE(about,'') as description, COALESCE(about,'') as content, 'college' as type, '/find-college/' || id as url FROM institution_users WHERE ", []string{"LOWER(COALESCE(institution_name,''))", "LOWER(COALESCE(about,''))"}, "deleted_at IS NULL"},
 		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}, "deleted_at IS NULL"},
-		{"courses", "SELECT id, title, COALESCE(description,'') as description, " + courseContentSQL + " as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}, "deleted_at IS NULL"},
+		{"courses", "SELECT id, title, COALESCE(description,'') as description, " + courseContentSQL + " as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}, "deleted_at IS NULL AND status = 'published'"},
 		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}, "deleted_at IS NULL"},
 		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}, "deleted_at IS NULL"},
 		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}, "deleted_at IS NULL"},
@@ -657,13 +657,15 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 			where = tq.extra + " AND (" + where + ")"
 		}
 		// Rows whose title (the first column) matches come before rows that only
-		// mention a term in their text; without this LIMIT 5 picks arbitrary rows.
+		// mention a term in their text, then the one with the most text (the second
+		// column is each table's description), so duplicates resolve to the fullest
+		// record; without this LIMIT 5 picks arbitrary rows.
 		titleConds := make([]string, 0, len(terms))
 		for _, term := range terms {
 			titleConds = append(titleConds, tq.columns[0]+" LIKE LOWER(?)")
 			args = append(args, "%"+term+"%")
 		}
-		sql := tq.selectSQL + where + " ORDER BY CASE WHEN " + strings.Join(titleConds, " OR ") + " THEN 0 ELSE 1 END, id LIMIT 5"
+		sql := tq.selectSQL + where + " ORDER BY CASE WHEN " + strings.Join(titleConds, " OR ") + " THEN 0 ELSE 1 END, LENGTH(" + tq.columns[1] + ") DESC, id LIMIT 5"
 
 		wg.Add(1)
 		go func() {
