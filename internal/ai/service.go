@@ -73,6 +73,8 @@ type Service struct {
 	// cache holds validated, database-backed answers keyed by the normalized
 	// question and its resolved plan terms.
 	cache *answerCache
+	// health keeps the recent chat outcomes served by the health endpoint.
+	health healthBuffer
 }
 
 func NewService(db *gorm.DB) *Service {
@@ -220,6 +222,7 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 			result = "error"
 		}
 		timings.log(result)
+		s.health.record(result, timings.Total)
 	}()
 
 	if !s.IsEnabled() {
