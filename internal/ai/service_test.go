@@ -115,9 +115,9 @@ func TestChatStreamsStatusThenTokens(t *testing.T) {
 }
 
 func TestChatReplacesStreamedTextWhenValidationRejectsIt(t *testing.T) {
-	// The provider streams the raw JSON; validation turns it into the answer,
-	// so the client needs a replace event to swap the bubble text.
-	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College]","sources":["College: KIST College"]}`})
+	// The provider streams an answer carrying an invalid citation; validation
+	// strips it, so the client needs a replace event to swap the bubble text.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College] [College: MIT]","sources":["College: KIST College","College: MIT"]}`})
 	s.db = seededDB(t)
 	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
 	defer func() { config.AppConfig = nil }()

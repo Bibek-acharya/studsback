@@ -303,9 +303,21 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	}
 
 	// Stream provider output as it arrives and remember what was sent, so the
-	// validated answer can replace it if validation changed it.
+	// validated answer can replace it if validation changed it. Database
+	// answers are forced JSON: extract just the answer text so the student
+	// never sees the envelope. General answers are plain text and pass through.
 	var streamed strings.Builder
+	var extractor *answerStreamExtractor
+	if !general {
+		extractor = &answerStreamExtractor{}
+	}
 	onToken := func(tok string) {
+		if extractor != nil {
+			tok = extractor.feed(tok)
+			if tok == "" {
+				return
+			}
+		}
 		streamed.WriteString(tok)
 		s.writeSSE(stream, tok)
 	}
