@@ -358,3 +358,53 @@ func TestValidateResponse(t *testing.T) {
 		}
 	})
 }
+
+// A stalled embedding service must not eat the retrieval budget: keyword search
+// still runs, and still finds the college, once the embedding gives up.
+func TestRetrievalFallsBackToKeywordWhenEmbeddingStalls(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{EmbeddingEnabled: true}
+	defer func() { config.AppConfig = nil }()
+
+	oldFn, oldTimeout := generateEmbedding, embeddingTimeout
+	generateEmbedding = func(ctx context.Context, _ string) ([]float32, error) {
+		<-ctx.Done() // the embedding server never answers
+		return nil, ctx.Err()
+	}
+	embeddingTimeout = 50 * time.Millisecond
+	defer func() { generateEmbedding, embeddingTimeout = oldFn, oldTimeout }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	items := s.retrieveContext(ctx, queryPlan{Terms: []string{"KIST"}})
+	if len(items) == 0 || items[0].Title != "KIST College" {
+		t.Fatalf("items = %+v, want the KIST College keyword match", items)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("retrieval took %s; the stalled embedding was not cut off", elapsed)
+	}
+}
+
+func TestChatSaysSoWhenTheSearchTimesOut(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, EmbeddingEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 50 * time.Millisecond, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+	oldFn, oldTimeout := generateEmbedding, embeddingTimeout
+	generateEmbedding = func(ctx context.Context, _ string) ([]float32, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	embeddingTimeout = time.Minute // longer than the retrieval budget: the whole search runs out
+	defer func() { generateEmbedding, embeddingTimeout = oldFn, oldTimeout }()
+
+	var buf bytes.Buffer
+	if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "tell me about KIST College"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "taking too long") || strings.Contains(buf.String(), "couldn't find") {
+		t.Fatalf("reply = %q, want the timeout message", buf.String())
+	}
+}

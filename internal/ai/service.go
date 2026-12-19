@@ -268,6 +268,7 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 		return nil
 	}
 	contextItems := s.retrieveContext(rctx, plan)
+	timedOut := rctx.Err() != nil
 	rcancel()
 	s.rememberContext(sessionID, contextItems)
 	timings.Retrieval = time.Since(retrievalStart)
@@ -291,6 +292,15 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 		case classGeneralEducation:
 			general = true
 		default:
+			if timedOut {
+				// Nothing was found because the search ran out of time, not because
+				// there is no data; say so rather than blaming the question.
+				s.writeSSE(stream, searchTimedOutReply)
+				s.writeDone(stream)
+				log.Printf("ai: retrieval timed out with no context")
+				result = "fallback"
+				return nil
+			}
 			fallbackMsg := "I couldn't find any relevant information about that on StudSphere. Try searching for colleges, courses, or scholarships directly on the website, or rephrase your question."
 			s.writeSSE(stream, fallbackMsg)
 			s.writeDone(stream)
@@ -471,7 +481,15 @@ Reply in plain text, never JSON.`
 func (s *Service) retrieveContext(ctx context.Context, plan queryPlan) []contextResult {
 	var items []contextResult
 	if text := plan.searchText(); text != "" && embedding.IsEnabled() {
-		if vec, err := embedding.GenerateEmbeddingWithContext(ctx, text); err == nil && len(vec) > 0 {
+		// The embedding server can stall for a minute or more (CPU model, cold
+		// start). Cap it on its own so keyword search below keeps the rest of
+		// the retrieval budget.
+		ectx, ecancel := context.WithTimeout(ctx, embeddingTimeout)
+		vec, err := generateEmbedding(ectx, text)
+		ecancel()
+		if err != nil {
+			log.Printf("ai: embedding skipped, using keyword search: %v", err)
+		} else if len(vec) > 0 {
 			items = s.vectorSearch(ctx, vec)
 		}
 	}
@@ -483,6 +501,13 @@ func (s *Service) retrieveContext(ctx context.Context, plan queryPlan) []context
 
 // Retrieval limits: each table query is time-boxed so one slow table cannot
 // block the others, and the merged context is capped so the prompt stays small.
+// generateEmbedding is a variable so tests can stand in for the embedding server.
+var generateEmbedding = embedding.GenerateEmbeddingWithContext
+
+var embeddingTimeout = 3 * time.Second
+
+const searchTimedOutReply = "Sphere AI is taking too long to search right now. Please try again in a moment."
+
 const (
 	perQueryTimeout = 2 * time.Second
 	maxContextItems = 8
