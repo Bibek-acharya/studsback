@@ -307,43 +307,84 @@ func (s *Service) retrieveContext(ctx context.Context, query string) []contextRe
 	if len(items) == 0 {
 		items = s.keywordSearch(ctx, query)
 	}
-	return items
+	return capContextItems(items, maxContextItems)
+}
+
+// Retrieval limits: each table query is time-boxed so one slow table cannot
+// block the others, and the merged context is capped so the prompt stays small.
+const (
+	perQueryTimeout = 2 * time.Second
+	maxContextItems = 12
+)
+
+// capContextItems dedupes items by type and title, keeping the first occurrence
+// and the original order, and returns at most max items.
+func capContextItems(items []contextResult, max int) []contextResult {
+	if max <= 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(items))
+	capped := make([]contextResult, 0, max)
+	for _, item := range items {
+		key := item.Type + "|" + item.Title
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		capped = append(capped, item)
+		if len(capped) == max {
+			break
+		}
+	}
+	return capped
 }
 
 func (s *Service) vectorSearch(ctx context.Context, vec []float32) []contextResult {
-	var results []contextResult
 	vectorStr := embedding.Float32SliceToPgVector(vec)
 
 	queries := []struct {
 		table string
 		sql   string
 	}{
-		{"colleges", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"courses", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"scholarships", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"exams", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"news", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"events", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"blogs", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"site_pages", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(content,'') as description, COALESCE(content,'') as content, 'page' as type, COALESCE(slug,'') as url FROM site_pages WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"institution_users", fmt.Sprintf("SELECT id, COALESCE(institution_name,'') as title, COALESCE(about,'') as description, COALESCE(about,'') as content, 'institution' as type, '' as url FROM institution_users WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"universities", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'university' as type, COALESCE(name,'') as url FROM universities WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
-		{"institution_entrances", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 10", len(vec), vectorStr, vectorStr)},
+		{"colleges", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"courses", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"scholarships", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"exams", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"news", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"events", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"blogs", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"site_pages", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(content,'') as description, COALESCE(content,'') as content, 'page' as type, COALESCE(slug,'') as url FROM site_pages WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"institution_users", fmt.Sprintf("SELECT id, COALESCE(institution_name,'') as title, COALESCE(about,'') as description, COALESCE(about,'') as content, 'institution' as type, '' as url FROM institution_users WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"universities", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'university' as type, COALESCE(name,'') as url FROM universities WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"institution_entrances", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 	}
 
-	for _, q := range queries {
-		var rows []contextResult
-		if err := s.db.WithContext(ctx).Raw(q.sql).Scan(&rows).Error; err != nil {
-			log.Printf("ai: vector search on %s failed: %v", q.table, err)
-			continue
-		}
+	perTable := make([][]contextResult, len(queries))
+	var wg sync.WaitGroup
+	for i, q := range queries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			qctx, cancel := context.WithTimeout(ctx, perQueryTimeout)
+			defer cancel()
+			var rows []contextResult
+			if err := s.db.WithContext(qctx).Raw(q.sql).Scan(&rows).Error; err != nil {
+				log.Printf("ai: vector search on %s failed: %v", q.table, err)
+				return
+			}
+			perTable[i] = rows
+		}()
+	}
+	wg.Wait()
+
+	var results []contextResult
+	for _, rows := range perTable {
 		results = append(results, rows...)
 	}
 	return results
 }
 
 func (s *Service) keywordSearch(ctx context.Context, q string) []contextResult {
-	var results []contextResult
 	like := "%" + strings.ToLower(q) + "%"
 
 	type tableQuery struct {
@@ -352,26 +393,38 @@ func (s *Service) keywordSearch(ctx context.Context, q string) []contextResult {
 		paramLen int
 	}
 	queries := []tableQuery{
-		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE LOWER(COALESCE(name,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(location,'')) LIKE LOWER(?) LIMIT 10", 3},
-		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(field,'')) LIKE LOWER(?) LIMIT 10", 3},
-		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(provider,'')) LIKE LOWER(?) LIMIT 10", 3},
-		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) LIMIT 10", 2},
-		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE LOWER(title) LIKE ? OR LOWER(content) LIKE ? LIMIT 10", 2},
-		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(excerpt,'')) LIKE LOWER(?) OR LOWER(COALESCE(content,'')) LIKE LOWER(?) LIMIT 10", 3},
-		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) LIMIT 10", 2},
-		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(program,'')) LIKE LOWER(?) LIMIT 10", 3},
-		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(excerpt,'')) LIKE LOWER(?) OR LOWER(COALESCE(content,'')) LIKE LOWER(?) LIMIT 10", 3},
+		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE LOWER(COALESCE(name,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(location,'')) LIKE LOWER(?) LIMIT 5", 3},
+		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(field,'')) LIKE LOWER(?) LIMIT 5", 3},
+		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(provider,'')) LIKE LOWER(?) LIMIT 5", 3},
+		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) LIMIT 5", 2},
+		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE LOWER(title) LIKE ? OR LOWER(content) LIKE ? LIMIT 5", 2},
+		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(excerpt,'')) LIKE LOWER(?) OR LOWER(COALESCE(content,'')) LIKE LOWER(?) LIMIT 5", 3},
+		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) LIMIT 5", 2},
+		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(description,'')) LIKE LOWER(?) OR LOWER(COALESCE(program,'')) LIKE LOWER(?) LIMIT 5", 3},
+		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE LOWER(COALESCE(title,'')) LIKE LOWER(?) OR LOWER(COALESCE(excerpt,'')) LIKE LOWER(?) OR LOWER(COALESCE(content,'')) LIKE LOWER(?) LIMIT 5", 3},
 	}
 
-	for _, q := range queries {
-		var rows []contextResult
-		var err error
-		args := []interface{}{like, like, like}
-		err = s.db.WithContext(ctx).Raw(q.sql, args[:q.paramLen]...).Scan(&rows).Error
-		if err != nil {
-			log.Printf("ai: keyword search on %s failed: %v", q.table, err)
-			continue
-		}
+	args := []interface{}{like, like, like}
+	perTable := make([][]contextResult, len(queries))
+	var wg sync.WaitGroup
+	for i, q := range queries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			qctx, cancel := context.WithTimeout(ctx, perQueryTimeout)
+			defer cancel()
+			var rows []contextResult
+			if err := s.db.WithContext(qctx).Raw(q.sql, args[:q.paramLen]...).Scan(&rows).Error; err != nil {
+				log.Printf("ai: keyword search on %s failed: %v", q.table, err)
+				return
+			}
+			perTable[i] = rows
+		}()
+	}
+	wg.Wait()
+
+	var results []contextResult
+	for _, rows := range perTable {
 		results = append(results, rows...)
 	}
 	return results

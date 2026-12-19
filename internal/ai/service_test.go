@@ -48,6 +48,13 @@ func seededDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	// In-memory SQLite gives every pooled connection its own database, and
+	// retrieval queries tables concurrently; keep them all on one connection.
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql db: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
 	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text)`).Error; err != nil {
 		t.Fatalf("create colleges: %v", err)
 	}
@@ -72,6 +79,22 @@ func TestChatRespectsRequestBudget(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "error") {
 		t.Fatalf("expected an SSE error event, got %q", buf.String())
+	}
+}
+
+func TestCapContextItemsDedupesAndCaps(t *testing.T) {
+	items := []contextResult{
+		{Type: "college", Title: "KIST College"},
+		{Type: "college", Title: "KIST College"},
+		{Type: "course", Title: "BSc CSIT"},
+		{Type: "scholarship", Title: "Merit Scholarship"},
+	}
+	got := capContextItems(items, 2)
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2", len(got))
+	}
+	if got[0].Title != "KIST College" || got[1].Title != "BSc CSIT" {
+		t.Fatalf("got %#v", got)
 	}
 }
 
