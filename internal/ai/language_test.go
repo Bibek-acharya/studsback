@@ -64,6 +64,9 @@ func TestSystemPromptAsksForTheStudentLanguage(t *testing.T) {
 	if prompt := s.buildSystemPrompt(""); !strings.Contains(prompt, want) {
 		t.Fatalf("system prompt missing the language rule:\n%s", prompt)
 	}
+	if !strings.Contains(generalEducationPrompt, want) {
+		t.Fatalf("general education prompt missing the language rule:\n%s", generalEducationPrompt)
+	}
 }
 
 // A non-English message costs one translation call before the answer; the
@@ -82,5 +85,30 @@ func TestChatTranslatesNonEnglishMessageForRetrieval(t *testing.T) {
 	}
 	if p.calls != 2 {
 		t.Fatalf("provider calls = %d, want 2 (translation then answer)", p.calls)
+	}
+}
+
+// A Nepali general education question retrieves nothing, so classification
+// decides the path: it must run on the translated message, because the English
+// keyword rules would call the original off-topic and return the fixed scope
+// reply instead of a general answer.
+func TestChatClassifiesTranslatedNepaliGeneralQuestion(t *testing.T) {
+	p := &fakeProvider{reply: "How to prepare for the entrance exam?"}
+	s := newFakeService(p)
+	s.db = seededDB(t)
+	prev := config.AppConfig
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMModel: "test-model", LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	t.Cleanup(func() { config.AppConfig = prev })
+
+	var buf bytes.Buffer
+	if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "इन्ट्रेन्स परीक्षाको तयारी कसरी गर्ने?"}); err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	out := buf.String()
+	if strings.Contains(out, "I help with colleges") {
+		t.Fatalf("Nepali education question got the off-topic scope reply: %q", out)
+	}
+	if p.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2 (translation then general answer)", p.calls)
 	}
 }

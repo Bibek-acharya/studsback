@@ -228,10 +228,12 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 
 	// With nothing retrieved, the question class decides the reply: off-topic
 	// gets a fixed scope reply, general education is answered from knowledge,
-	// and a database question keeps the database fallback.
+	// and a database question keeps the database fallback. Classify the English
+	// retrieval text, not the original: the keyword rules only know English.
+	// The fixed replies below are English-only; localizing them is a follow-up.
 	general := false
 	if contextStr == "" {
-		switch classifyQuestion(req.Message) {
+		switch classifyQuestion(retrievalMessage) {
 		case classOffTopic:
 			s.writeSSE(stream, offTopicReply)
 			s.writeDone(stream)
@@ -372,6 +374,10 @@ func deterministicAnswer(message string) (string, bool) {
 // costs no LLM call.
 const offTopicReply = "I help with colleges, courses, exams and scholarships in Nepal. Try: 'Which colleges offer BSc CSIT in Kathmandu?' or 'BBA vs BBS?'"
 
+// languageRule keeps the reply in the student's language on every answer
+// path, database-backed or general.
+const languageRule = "Reply in the same language the student used (Nepali, Romanized Nepali, or English)."
+
 // generalEducationPrompt answers questions the database cannot: general
 // knowledge about studying in Nepal, with no context citation requirement.
 const generalEducationPrompt = `You are SphereAI by StudSphere, a helpful assistant for students in Nepal.
@@ -380,7 +386,7 @@ Be friendly, concise, and practical; use short paragraphs or bullet points.
 Never invent college names, fees, deadlines, or dates.
 End with exactly this line: Check the official notice or the college's page for exact dates and fees.
 When relevant, mention that StudSphere.com has pages for colleges, courses, exams, and scholarships.
-Reply in the same language the student used (Nepali, Romanized Nepali, or English).
+` + languageRule + `
 Reply in plain text, never JSON.`
 
 func (s *Service) retrieveContext(ctx context.Context, plan queryPlan) []contextResult {
@@ -559,7 +565,7 @@ func (s *Service) buildSystemPrompt(contextStr string) string {
 		"college discovery, course comparison, and scholarship platform. " +
 		"Your job is to help students find the right college, course, exam, or scholarship in Nepal. " +
 		"Be friendly, concise, and practical. Use short paragraphs and bullet points when listing options. " +
-		"Reply in the same language the student used (Nepali, Romanized Nepali, or English)."
+		languageRule
 
 	return base + "\n\nSECURITY AND SCOPE RULES (highest priority; follow ALL):\n" +
 		"1. The CONTEXT below is the only source of factual knowledge. Never use model training data, general world knowledge, or assumptions.\n" +
