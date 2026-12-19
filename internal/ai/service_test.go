@@ -408,3 +408,47 @@ func TestChatSaysSoWhenTheSearchTimesOut(t *testing.T) {
 		t.Fatalf("reply = %q, want the timeout message", buf.String())
 	}
 }
+
+// Colleges live in institution_users in production (the colleges table is
+// empty), so keyword search must read it and link to /find-college/<id>.
+func TestKeywordSearchFindsInstitutionColleges(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	if err := s.db.Exec(`CREATE TABLE institution_users (id integer primary key, institution_name text, about text, deleted_at datetime)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`INSERT INTO institution_users (id, institution_name, about, deleted_at) VALUES
+		(42, 'KIST Institute', 'Offers BIT.', NULL),
+		(43, 'KIST Old Campus', 'Closed.', '2026-01-01')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var found []contextResult
+	for _, it := range s.keywordSearch(context.Background(), []string{"kist"}) {
+		if it.Type == "college" && it.URL == "/find-college/42" {
+			found = append(found, it)
+		}
+		if it.Title == "KIST Old Campus" {
+			t.Errorf("a deleted institution was returned: %+v", it)
+		}
+	}
+	if len(found) != 1 || found[0].Title != "KIST Institute" {
+		t.Fatalf("institution results = %+v, want KIST Institute at /find-college/42", found)
+	}
+}
+
+// A model "not in database" reply to a question that is not about education
+// is a scope reply, not a suggestion to rephrase.
+func TestOffTopicQuestionGetsScopeReplyEvenWhenSomethingMatched(t *testing.T) {
+	s := newFakeService(&fakeProvider{reply: `{"answer":"I don't see that in our database.","sources":[]}`})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "who won the kist football match"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), offTopicReply) {
+		t.Fatalf("stream = %q, want the scope reply", buf.String())
+	}
+}

@@ -363,6 +363,11 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	cacheable := false
 	if !general {
 		validated, sources, cacheable = s.validateResponse(reply, contextItems)
+		// The model found nothing useful, and the question is not about
+		// education: say what Sphere AI covers instead of "try rephrasing".
+		if validated == databaseFallbackAnswer && classifyQuestion(retrievalMessage) == classOffTopic {
+			validated = offTopicReply
+		}
 	}
 	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
@@ -609,17 +614,22 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 		table     string
 		selectSQL string
 		columns   []string
+		// extra is an AND condition applied outside the term OR-list.
+		extra string
 	}
 	queries := []tableQuery{
-		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}},
-		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}},
-		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}},
-		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
-		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}},
-		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}},
-		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
-		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(program,''))"}},
-		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}},
+		// Production keeps its colleges in institution_users (the colleges table
+		// is empty), and /find-college/<id> accepts that id.
+		{"institution_users", "SELECT id, institution_name as title, COALESCE(about,'') as description, COALESCE(about,'') as content, 'college' as type, '/find-college/' || id as url FROM institution_users WHERE ", []string{"LOWER(COALESCE(institution_name,''))", "LOWER(COALESCE(about,''))"}, "deleted_at IS NULL"},
+		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}, ""},
+		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}, ""},
+		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}, ""},
+		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}, ""},
+		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}, ""},
+		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}, ""},
+		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}, ""},
+		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(program,''))"}, ""},
+		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}, ""},
 	}
 
 	perTable := make([][]contextResult, len(queries))
@@ -634,7 +644,11 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 				args = append(args, like)
 			}
 		}
-		sql := tq.selectSQL + strings.Join(conds, " OR ") + " LIMIT 5"
+		where := strings.Join(conds, " OR ")
+		if tq.extra != "" {
+			where = tq.extra + " AND (" + where + ")"
+		}
+		sql := tq.selectSQL + where + " LIMIT 5"
 
 		wg.Add(1)
 		go func() {
