@@ -125,8 +125,8 @@ func normalizeCourseFees(db *gorm.DB, columns map[string]bool) error {
 				continue
 			}
 
-			normalized, ok := normalizeFeeRange(value)
-			if !ok || normalized == value {
+			normalized := normalizeFeeRanges(value)
+			if normalized == value {
 				continue
 			}
 			if err := db.Exec(`UPDATE courses SET `+quoted+` = ? WHERE id = ?`, normalized, row.ID).Error; err != nil {
@@ -145,6 +145,17 @@ func normalizeFeeRange(value string) (string, bool) {
 		return "", false
 	}
 	return formatFeeRange(lo, hi), true
+}
+
+// normalizeFeeRanges rewrites every matched range inside value and leaves the
+// surrounding text ("per year", extra ranges, notes) untouched.
+func normalizeFeeRanges(value string) string {
+	return feeRangePattern.ReplaceAllStringFunc(value, func(match string) string {
+		if normalized, ok := normalizeFeeRange(match); ok {
+			return normalized
+		}
+		return match
+	})
 }
 
 func parseFeeRangeNumbers(value string) (int64, int64, bool) {
@@ -361,7 +372,25 @@ func mergeCourseFeeColumn(db *gorm.DB, column string, keep int64, ids []int64) e
 	if !found {
 		return nil
 	}
-	return db.Exec(`UPDATE courses SET `+quoted+` = ? WHERE id = ?`, formatFeeRange(lo, hi), keep).Error
+
+	// Rewrite only the range the kept row already carries, so a suffix like
+	// "per year" or a note survives the merge.
+	span := formatFeeRange(lo, hi)
+	type keptFeeRow struct{ Value *string }
+	var kept keptFeeRow
+	if err := db.Raw(fmt.Sprintf(
+		`SELECT %s AS value FROM courses WHERE id = ?`, quoted), keep).Scan(&kept).Error; err != nil {
+		return err
+	}
+	value := ""
+	if kept.Value != nil {
+		value = *kept.Value
+	}
+	updated := span
+	if loc := feeRangePattern.FindStringIndex(value); loc != nil {
+		updated = value[:loc[0]] + span + value[loc[1]:]
+	}
+	return db.Exec(`UPDATE courses SET `+quoted+` = ? WHERE id = ?`, updated, keep).Error
 }
 
 // fillCourseAffiliations copies the university name onto courses with an empty

@@ -88,7 +88,7 @@ func TestCleanupCourseDuplicates(t *testing.T) {
 			INSERT INTO colleges (id, university_id, name) VALUES (10, 1, 'Some College');
 
 			INSERT INTO courses (id, title, college_id, affiliation, est_fee, govt_fee, private_fee) VALUES
-				(1, 'BSc CSIT', 10, '', 'NPR 3,00,000 - NPR 6,00,000', 'NOT-STATED', 'NPR 8,50,000 - NPR 12,00,000'),
+				(1, 'BSc CSIT', 10, '', 'NPR 3,00,000 - NPR 6,00,000 per year', 'NOT-STATED', 'NPR 8,50,000 - NPR 12,00,000'),
 				(2, 'bsc csit', 10, NULL, 'NPR 10,00,000 - NPR 12,00,000', NULL, NULL);
 
 			INSERT INTO ads (course_id) VALUES (2);
@@ -133,6 +133,10 @@ func TestCleanupCourseDuplicates(t *testing.T) {
 		}
 		if got := strings.ReplaceAll(m[2], ",", ""); got != "1200000" {
 			t.Fatalf("fee max: got %s, want 1200000 (%q)", got, survivor.EstFee)
+		}
+		// The widened range replaces only the range; the suffix survives.
+		if !strings.Contains(survivor.EstFee, "per year") {
+			t.Fatalf("est_fee lost its surrounding text: %q", survivor.EstFee)
 		}
 
 		var adCourse, bookmarkCourse int64

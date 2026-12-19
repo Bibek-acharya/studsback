@@ -8,12 +8,12 @@
 // chat turn. keywordSearch filters with `%term%` LIKE, which a btree cannot
 // serve at all; pg_trgm's GIN index is the one that can.
 //
-// Everything here is best-effort on purpose. A table may not exist yet (the
-// migrations run before initVectorSearch adds the embedding columns on a fresh
-// database), pgvector may not be installed, and a role may lack CREATE on the
-// schema. Each of those costs one index, not the boot: the statements run one
-// by one through a tolerant executor that logs and continues. That also makes
-// the migration safe to run on every start, which it is.
+// Everything here is best-effort on purpose. A table may not exist yet, pgvector
+// may not be installed, and a role may lack CREATE on the schema. Each of those
+// costs one index, not the boot: the statements run one by one through a
+// tolerant executor that logs and continues. That also makes the migration
+// safe to run on every start, which it is. It runs after initVectorSearch, so
+// the embedding columns exist on a fresh database.
 
 package migrations
 

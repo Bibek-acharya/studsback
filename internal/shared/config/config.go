@@ -25,6 +25,10 @@ type Config struct {
 	InviteSecret string
 	JWTExpiry    string
 
+	// CourseCleanupEnabled runs the course dedupe/fee normalization data
+	// migration on boot. Off by default because it rewrites course rows.
+	CourseCleanupEnabled bool
+
 	SuperAdminEmail    string
 	SuperAdminPassword string
 	SuperAdminRole     string
@@ -266,6 +270,9 @@ func Load() {
 		RedisDB:       getEnvInt("REDIS_DB", 0),
 		NATSURL:       getEnv("NATS_URL", "nats://localhost:4222"),
 		NATSStream:    getEnv("NATS_STREAM_NAME", "messaging"),
+
+		// Opt-in data cleanup of course rows; .env.example carries the audit query.
+		CourseCleanupEnabled: getEnv("COURSE_CLEANUP_ENABLED", "false") == "true",
 	}
 }
 

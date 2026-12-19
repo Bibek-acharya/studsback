@@ -525,17 +525,13 @@ func main() {
 		if err := migrations.CreateAIFeedback(db); err != nil {
 			logger.Warn("Failed to create the AI feedback table", "error", err)
 		}
-		// Last, so every embedding column added earlier in the boot is visible.
-		// Best-effort internally: a missing table or pgvector skips that index and
-		// keeps going, so this never takes the server down.
-		if err := migrations.AddAISearchIndexes(db); err != nil {
-			logger.Warn("Failed to add AI search indexes", "error", err)
-		}
 		// Data cleanup: duplicate courses, fee strings and empty affiliations.
-		// Idempotent, and Warn-not-Fatal like the other data migrations: a bad
-		// row should not take the server down.
-		if err := migrations.CleanupCourseDuplicates(db); err != nil {
-			logger.Warn("Failed to clean up duplicate courses", "error", err)
+		// Opt-in (COURSE_CLEANUP_ENABLED) because it rewrites course rows;
+		// idempotent and Warn-not-Fatal like the other data migrations.
+		if config.AppConfig.CourseCleanupEnabled {
+			if err := migrations.CleanupCourseDuplicates(db); err != nil {
+				logger.Warn("Failed to clean up duplicate courses", "error", err)
+			}
 		}
 		// Cleanup dangling sub-users with provider_id = 0 from previous bug
 		if err := db.Exec("DELETE FROM provider_access_users WHERE provider_id = 0").Error; err != nil {
@@ -547,6 +543,13 @@ func main() {
 			logger.Warn("Failed to initialize vector search", "error", err)
 		} else {
 			logger.Info("Vector search initialized successfully")
+		}
+		// After initVectorSearch, so the HNSW half sees the embedding columns
+		// it indexes even on a fresh database. Best-effort internally: a
+		// missing table or pgvector skips that index and keeps going, so this
+		// never takes the server down.
+		if err := migrations.AddAISearchIndexes(db); err != nil {
+			logger.Warn("Failed to add AI search indexes", "error", err)
 		}
 	}
 

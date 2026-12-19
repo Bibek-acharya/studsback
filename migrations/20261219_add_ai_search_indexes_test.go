@@ -31,7 +31,7 @@ func testDB(t *testing.T) *gorm.DB {
 	}
 
 	const schema = "migrations_ai_indexes_test"
-	db, err := gorm.Open(postgres.Open(dsn+" search_path="+schema), &gorm.Config{
+	db, err := gorm.Open(postgres.Open(dsn+" search_path="+schema+",public"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
