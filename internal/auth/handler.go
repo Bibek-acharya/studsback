@@ -1478,7 +1478,7 @@ func (h *Handler) UploadProfileDocument(c *gin.Context) {
 		return
 	}
 
-	docType := c.DefaultPostForm("type", "document")
+	docType := c.DefaultPostForm("type", profileDocumentOther)
 
 	doc, err := h.service.UploadProfileDocument(userID.(uint), file, docType)
 	if err != nil {

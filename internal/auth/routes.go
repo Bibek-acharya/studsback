@@ -137,6 +137,7 @@ func RegisterRoutes(r *gin.Engine, authMW, roleMW gin.HandlerFunc, h *Handler) {
 			protected.DELETE("/profile/education/:id", h.DeleteEducationEntry)
 			protected.GET("/profile/documents", h.GetProfileDocuments)
 			protected.POST("/profile/documents", h.UploadProfileDocument)
+			protected.GET("/profile/documents/:id/file", h.GetProfileDocumentFile)
 			protected.DELETE("/profile/documents/:id", h.DeleteProfileDocument)
 			protected.POST("/preferences", h.SavePreferences)
 			protected.POST("/auth/profile/picture", h.UploadProfilePicture)
