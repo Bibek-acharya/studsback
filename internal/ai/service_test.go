@@ -39,6 +39,7 @@ func newFakeService(p Provider) *Service {
 		sessionLocks: map[string]*sync.Mutex{},
 		llmSlots:     make(chan struct{}, 1),
 		httpClient:   &http.Client{},
+		cache:        newAnswerCache(30*time.Minute, time.Now),
 	}
 }
 

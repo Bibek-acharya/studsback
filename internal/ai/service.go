@@ -70,6 +70,9 @@ type Service struct {
 	llmSlots   chan struct{}
 	httpClient *http.Client
 	provider   Provider
+	// cache holds validated, database-backed answers keyed by the normalized
+	// question and its resolved plan terms.
+	cache *answerCache
 }
 
 func NewService(db *gorm.DB) *Service {
@@ -81,7 +84,17 @@ func NewService(db *gorm.DB) *Service {
 		llmSlots:     make(chan struct{}, maxConcurrentRequests()),
 		httpClient:   &http.Client{Timeout: 180 * time.Second},
 		provider:     NewProvider(),
+		cache:        newAnswerCache(answerCacheTTL(), time.Now),
 	}
+}
+
+// answerCacheTTL is how long a cached answer lives. A missing config falls
+// back to the same 30-minute default as the environment loader.
+func answerCacheTTL() time.Duration {
+	if config.AppConfig == nil || config.AppConfig.AICacheTTLMinutes <= 0 {
+		return 30 * time.Minute
+	}
+	return time.Duration(config.AppConfig.AICacheTTLMinutes) * time.Minute
 }
 
 func maxConcurrentRequests() int {
@@ -238,6 +251,13 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	// message so the answer comes back in the student's language.
 	retrievalMessage := s.translateForRetrieval(ctx, req.Message, detectLanguage(req.Message))
 	plan := s.planQuery(ctx, retrievalMessage, s.planningHistory(sessionID, req.History))
+	cacheKey := answerCacheKey(req.Message, plan)
+	if answer, ok := s.cache.Get(cacheKey); ok {
+		s.writeSSE(stream, answer)
+		s.writeDone(stream)
+		log.Printf("ai: answer cache hit for query: %q", plan.searchText())
+		return nil
+	}
 	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
 	contextItems := s.retrieveContext(rctx, plan)
 	rcancel()
@@ -307,6 +327,11 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	}
 	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
+	// Only a real database-backed answer is worth replaying: general answers
+	// come from model knowledge, and a validation fallback is not an answer.
+	if !general && validated != "" && validated != databaseFallbackAnswer {
+		s.cache.Set(cacheKey, validated)
+	}
 	if validated != streamed.String() && validated != "" {
 		s.writeEvent(stream, map[string]string{"replace": validated})
 	}
@@ -626,6 +651,10 @@ type structuredResponse struct {
 	Sources []string `json:"sources"`
 }
 
+// databaseFallbackAnswer is the reply when validation cannot tie an answer to
+// any retrieved context. It means "no database answer", so it is never cached.
+const databaseFallbackAnswer = "I don't see that in our database. Try rephrasing or ask about a different topic."
+
 // validateResponse parses the LLM's JSON response, validates cited sources
 // against the retrieved context items, and strips invalid citations. It also
 // returns a link for each validated source that has an in-app page, in
@@ -640,7 +669,7 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) (st
 		if trimmed := strings.TrimSpace(raw); trimmed != "" {
 			return trimmed, nil
 		}
-		return "I don't see that in our database. Try rephrasing or ask about a different topic.", nil
+		return databaseFallbackAnswer, nil
 	}
 
 	// sourceItem resolves a model citation to the context item it names;
@@ -676,7 +705,7 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) (st
 
 	// Knowledge answers must cite at least one retrieved source.
 	if len(valid) == 0 {
-		return "I don't see that in our database. Try rephrasing or ask about a different topic.", nil
+		return databaseFallbackAnswer, nil
 	}
 
 	// Strip invalid citations from answer text
@@ -692,7 +721,7 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) (st
 	// Clean up extra whitespace
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		return "I don't see that in our database. Try rephrasing or ask about a different topic.", nil
+		return databaseFallbackAnswer, nil
 	}
 
 	return answer, links

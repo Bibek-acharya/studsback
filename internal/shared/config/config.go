@@ -61,6 +61,9 @@ type Config struct {
 	// chat request, so a slow database or embedding call cannot eat the whole
 	// chat budget.
 	AIRetrievalTimeout time.Duration
+	// AICacheTTLMinutes is how long a validated database-backed answer stays
+	// cached before it is recomputed against the database.
+	AICacheTTLMinutes int
 	// SearchMeiliTimeout bounds the Meilisearch keyword retrieval inside a
 	// site search request, so a hung search backend cannot stall the whole
 	// request.
@@ -221,6 +224,7 @@ func Load() {
 
 		LLMChatTimeout:     time.Duration(getEnvInt("LLM_CHAT_TIMEOUT_SECONDS", 60)) * time.Second,
 		AIRetrievalTimeout: time.Duration(getEnvInt("AI_RETRIEVAL_TIMEOUT_SECONDS", 10)) * time.Second,
+		AICacheTTLMinutes:  getEnvInt("AI_CACHE_TTL_MINUTES", 30),
 		SearchMeiliTimeout: time.Duration(getEnvInt("SEARCH_MEILI_TIMEOUT_SECONDS", 5)) * time.Second,
 
 		GeminiAPIKey: getEnv("GEMINI_API_KEY", ""),
