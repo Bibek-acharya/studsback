@@ -545,13 +545,30 @@ func (s *Service) vectorSearch(ctx context.Context, vec []float32) []contextResu
 	return results
 }
 
+// escapeLike makes a term a literal LIKE substring: Postgres LIKE treats % and
+// _ as wildcards and \ as the escape character, so all three are escaped.
+func escapeLike(term string) string {
+	term = strings.ReplaceAll(term, `\`, `\\`)
+	term = strings.ReplaceAll(term, `%`, `\%`)
+	return strings.ReplaceAll(term, `_`, `\_`)
+}
+
 // keywordSearch matches every term against the searchable columns of each
 // table, OR-ing terms together per table. It never matches the whole message,
 // so a sentence cannot fail just because no row contains it verbatim.
 func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextResult {
-	if len(terms) == 0 {
+	// Drop blank terms and escape LIKE wildcards, so a model-extracted term is
+	// matched literally instead of turning into LIKE '%%'.
+	cleaned := make([]string, 0, len(terms))
+	for _, term := range terms {
+		if term = strings.TrimSpace(term); term != "" {
+			cleaned = append(cleaned, escapeLike(term))
+		}
+	}
+	if len(cleaned) == 0 {
 		return nil
 	}
+	terms = cleaned
 
 	type tableQuery struct {
 		table     string

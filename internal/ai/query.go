@@ -172,7 +172,7 @@ func needsExtraction(plan queryPlan) bool {
 // planning can never fail a chat.
 func (s *Service) planQuery(ctx context.Context, message string, history []Message) queryPlan {
 	plan := ruleBasedPlan(message)
-	plan = resolveFollowUp(plan, history)
+	plan = resolveFollowUp(message, plan, history)
 	if !needsExtraction(plan) || s.provider == nil {
 		return plan
 	}
@@ -244,11 +244,21 @@ func mergePlans(base, extra queryPlan) queryPlan {
 	return base
 }
 
+// capTerms trims a term list to maxQueryTerms, dropping blank terms: an empty
+// term would become LIKE '%%' and match every row.
 func capTerms(terms []string) []string {
-	if len(terms) > maxQueryTerms {
-		return terms[:maxQueryTerms]
+	capped := make([]string, 0, len(terms))
+	for _, term := range terms {
+		term = strings.TrimSpace(term)
+		if term == "" {
+			continue
+		}
+		capped = append(capped, term)
+		if len(capped) == maxQueryTerms {
+			break
+		}
 	}
-	return terms
+	return capped
 }
 
 // anaphoraTerms point back at the previous turn instead of naming anything.
@@ -260,27 +270,39 @@ var anaphoraTerms = map[string]struct{}{
 	"tesko": {}, "tyahi": {}, "tyasko": {}, "yo": {},
 }
 
-// isFollowUpPlan reports whether a plan may need the previous turn's
-// entities: it names no college or city (nothing at all, or only a course -
-// "What is the fee for BIT there?" - which is usually anchored to the
-// previous answer), or it carries an anaphor that survived normalization.
-func isFollowUpPlan(plan queryPlan) bool {
-	if plan.College == "" && plan.Location == "" {
+// hasAnaphor reports whether the raw message points back at the previous turn.
+// It checks the message and not the plan because the English anaphors are
+// stopwords that normalization drops.
+func hasAnaphor(message string) bool {
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "that college") {
 		return true
 	}
-	for _, term := range plan.Terms {
-		if _, ok := anaphoraTerms[term]; ok {
+	for _, field := range strings.Fields(lower) {
+		if _, ok := anaphoraTerms[stripPunctuation(field)]; ok {
 			return true
 		}
 	}
 	return false
 }
 
+// isFollowUpPlan reports whether a plan may need the previous turn's entities:
+// the raw message carries an anaphor, or the plan names no entity at all. A
+// plan that names its own course, college or city is a fresh question, not a
+// follow-up: "Which colleges offer BIT?" must not be narrowed to the college
+// of the previous answer.
+func isFollowUpPlan(message string, plan queryPlan) bool {
+	if hasAnaphor(message) {
+		return true
+	}
+	return plan.College == "" && plan.Course == "" && plan.Location == ""
+}
+
 // resolveFollowUp fills a follow-up plan from the entity the conversation
 // last mentioned. A message that names its own entity and carries no anaphor
 // is left alone, and a history with nothing recognizable changes nothing.
-func resolveFollowUp(plan queryPlan, history []Message) queryPlan {
-	if len(history) == 0 || !isFollowUpPlan(plan) {
+func resolveFollowUp(message string, plan queryPlan, history []Message) queryPlan {
+	if len(history) == 0 || !isFollowUpPlan(message, plan) {
 		return plan
 	}
 	kind, name := lastMentionedEntity(history)

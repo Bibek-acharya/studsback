@@ -32,6 +32,14 @@ func TestAliasExpansion(t *testing.T) {
 	}
 }
 
+func TestCapTermsDropsBlankTerms(t *testing.T) {
+	got := capTerms([]string{" bit ", "", "  ", "fees", "a", "b", "c", "d"})
+	want := []string{"bit", "fees", "a", "b", "c", "d"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("capTerms = %v, want %v", got, want)
+	}
+}
+
 // failingProvider stands in for an extraction model that cannot be reached.
 type failingProvider struct{ err error }
 
@@ -86,7 +94,7 @@ func TestResolveFollowUpUsesPreviousCollege(t *testing.T) {
 		{Role: "assistant", Content: "KIST College & SS ... offers BIT ..."},
 	}
 	plan := queryPlan{Terms: []string{"fee", "bit"}}
-	got := resolveFollowUp(plan, history)
+	got := resolveFollowUp("fee bit", plan, history)
 	if got.College != "KIST College & SS" {
 		t.Fatalf("College = %q, want KIST College & SS", got.College)
 	}
@@ -99,17 +107,30 @@ func TestResolveFollowUpUsesPreviousCollegeWhenCourseNamed(t *testing.T) {
 		{Role: "user", Content: "KIST"},
 		{Role: "assistant", Content: "KIST College & SS ... offers BIT ..."},
 	}
-	plan := ruleBasedPlan("What is the fee for BIT there?")
-	got := resolveFollowUp(plan, history)
+	const message = "What is the fee for BIT there?"
+	plan := ruleBasedPlan(message)
+	got := resolveFollowUp(message, plan, history)
 	if got.College != "KIST College & SS" {
 		t.Fatalf("College = %q, want KIST College & SS", got.College)
+	}
+}
+
+// A fresh course question names its own entity, so it must not be narrowed to
+// the college of the previous answer.
+func TestResolveFollowUpDoesNotAnchorFreshCourseQuestion(t *testing.T) {
+	history := []Message{{Role: "assistant", Content: "KIST College & SS offers BIT."}}
+	const message = "Which colleges offer BIT?"
+	plan := ruleBasedPlan(message)
+	got := resolveFollowUp(message, plan, history)
+	if got.College != "" {
+		t.Fatalf("College = %q, want it left empty for a fresh question", got.College)
 	}
 }
 
 func TestResolveFollowUpUsesPreviousCourse(t *testing.T) {
 	history := []Message{{Role: "assistant", Content: "We found BIT and BCA programs."}}
 	plan := queryPlan{Terms: []string{"fee"}}
-	got := resolveFollowUp(plan, history)
+	got := resolveFollowUp("fee", plan, history)
 	if got.Course != "BIT" {
 		t.Fatalf("Course = %q, want BIT", got.Course)
 	}
@@ -118,7 +139,7 @@ func TestResolveFollowUpUsesPreviousCourse(t *testing.T) {
 func TestResolveFollowUpKeepsExplicitEntity(t *testing.T) {
 	history := []Message{{Role: "assistant", Content: "KIST College offers BIT."}}
 	plan := queryPlan{College: "Pulchowk Campus", Terms: []string{"fee"}}
-	got := resolveFollowUp(plan, history)
+	got := resolveFollowUp("fee", plan, history)
 	if got.College != "Pulchowk Campus" {
 		t.Fatalf("College = %q, want the named Pulchowk Campus", got.College)
 	}
@@ -167,5 +188,18 @@ func TestKeywordSearchMatchesIndividualTerms(t *testing.T) {
 	}
 	if items[0].Title != "KIST College" {
 		t.Fatalf("Title = %q, want KIST College", items[0].Title)
+	}
+}
+
+func TestKeywordSearchTreatsWildcardsLiterally(t *testing.T) {
+	s := &Service{db: seededDB(t)}
+
+	// Unescaped, "%" would be LIKE '%%' and match every row.
+	if items := s.keywordSearch(context.Background(), []string{"%"}); len(items) != 0 {
+		t.Fatalf("got %d items, want none: %% must not match every row", len(items))
+	}
+	// "_" is the single-character wildcard; it must be literal too.
+	if items := s.keywordSearch(context.Background(), []string{"___"}); len(items) != 0 {
+		t.Fatalf("got %d items, want none: _ must not match any character", len(items))
 	}
 }
