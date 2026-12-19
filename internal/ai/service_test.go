@@ -456,7 +456,10 @@ func TestOffTopicQuestionGetsScopeReplyEvenWhenSomethingMatched(t *testing.T) {
 func seedCourses(t *testing.T, s *Service) {
 	t.Helper()
 	if err := s.db.Exec(`CREATE TABLE courses (id integer primary key, title text, description text, field text,
-		level text, duration text, est_fee text, affiliation text, eligibility_text text, career_path text, status text DEFAULT 'published', deleted_at datetime)`).Error; err != nil {
+		level text, duration text, est_fee text, affiliation text, affiliation_id integer, eligibility_text text, career_path text, status text DEFAULT 'published', deleted_at datetime)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`CREATE TABLE universities (id integer primary key, name text)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.db.Exec(`INSERT INTO courses (id, title, description, field, level, duration, est_fee, affiliation, eligibility_text, career_path, deleted_at) VALUES
@@ -533,5 +536,34 @@ func TestKeywordSearchPrefersPublishedAndRichestAmongSameTitle(t *testing.T) {
 	}
 	if len(ids) != 2 || ids[0] != 191 || ids[1] != 22 {
 		t.Fatalf("course ids = %v, want [191 22] (draft 3 hidden, richest first)", ids)
+	}
+}
+
+// The same degree is a separate course per university (affiliation_id points at
+// universities). Each must reach the model under its own name, with its
+// university, so "tell me about BBS" can compare them instead of keeping one.
+func TestKeywordSearchKeepsSameDegreeAtDifferentUniversities(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	seedCourses(t, s)
+	if err := s.db.Exec(`INSERT INTO universities (id, name) VALUES (51, 'Tribhuvan University'), (48, 'Purbanchal University');
+		INSERT INTO courses (id, title, description, affiliation_id, status) VALUES
+		(22, 'Bachelor of Business Studies (BBS)', 'TU version.', 51, 'published'),
+		(533, 'Bachelor of Business Studies (BBS)', 'PU version.', 48, 'published')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	items := capContextItems(s.keywordSearch(context.Background(), []string{"bbs"}), 8)
+	got := map[uint]contextResult{}
+	for _, it := range items {
+		got[it.ID] = it
+	}
+	for id, uni := range map[uint]string{22: "Tribhuvan University", 533: "Purbanchal University"} {
+		it, ok := got[id]
+		if !ok {
+			t.Fatalf("course %d dropped; items = %+v", id, items)
+		}
+		if !strings.Contains(it.Title, uni) || !strings.Contains(it.Content, "Affiliation: "+uni) {
+			t.Errorf("course %d = %+v, want the university %q in title and content", id, it, uni)
+		}
 	}
 }
