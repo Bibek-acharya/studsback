@@ -520,6 +520,11 @@ func main() {
 		if err := migrations.BackfillStarterAllowances(db); err != nil {
 			logger.Warn("Failed to backfill starter allowances; the lazy grant at first unlock still applies", "error", err)
 		}
+		// Thumbs feedback on AI answers. Idempotent AutoMigrate, so it runs on
+		// every boot and an existing table is left untouched.
+		if err := migrations.CreateAIFeedback(db); err != nil {
+			logger.Warn("Failed to create the AI feedback table", "error", err)
+		}
 		// Last, so every embedding column added earlier in the boot is visible.
 		// Best-effort internally: a missing table or pgvector skips that index and
 		// keeps going, so this never takes the server down.
