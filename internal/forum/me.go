@@ -1,6 +1,7 @@
 package forum
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ var postTypes = map[string]bool{"Discussion": true, "Question": true, "Tip": tru
 var (
 	errInvalidPostType = errors.New("post_type must be Discussion, Question, Tip or Resource")
 	errTooManyTags     = errors.New("a post can have up to 5 tags")
+	errPollOptions     = errors.New("a poll needs 2 to 5 different options")
+	errPollOptionLong  = errors.New("a poll option can be up to 150 characters")
 	errTagTooLong      = errors.New("a tag can be up to 30 characters")
 	errDraftNotFound   = errors.New("draft not found")
 	errDraftLimit      = errors.New("you can keep up to 50 drafts")
@@ -48,6 +51,9 @@ type ForumDraft struct {
 	Content     string    `gorm:"type:text" json:"content"`
 	Tags        []string  `gorm:"serializer:json;type:text" json:"tags"`
 	ImageURL    string    `json:"image_url"`
+	VideoURL    string    `json:"video_url"`
+	// PollOptions holds the poll's choices (none for a plain post).
+	PollOptions []string `gorm:"serializer:json;type:text" json:"poll_options"`
 }
 
 type DraftRequest struct {
@@ -57,6 +63,8 @@ type DraftRequest struct {
 	Content     string   `json:"content"`
 	Tags        []string `json:"tags"`
 	ImageURL    string   `json:"image_url"`
+	VideoURL    string   `json:"video_url"`
+	PollOptions []string `json:"poll_options"`
 }
 
 type MyPostTotals struct {
@@ -95,6 +103,42 @@ func normalizeTags(in []string) ([]string, error) {
 	return out, nil
 }
 
+const (
+	minPollOptions     = 2
+	maxPollOptions     = 5
+	maxPollOptionRunes = 150
+)
+
+// normalizePoll trims the options, drops blanks and case-insensitive
+// duplicates, and requires 2 to 5 of them. No options at all means "not a
+// poll" and is valid.
+func normalizePoll(in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, raw := range in {
+		opt := strings.TrimSpace(raw)
+		if opt == "" {
+			continue
+		}
+		if utf8.RuneCountInString(opt) > maxPollOptionRunes {
+			return nil, errPollOptionLong
+		}
+		key := strings.ToLower(opt)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, opt)
+	}
+	if len(out) == 0 && len(in) == 0 {
+		return out, nil
+	}
+	if len(out) < minPollOptions || len(out) > maxPollOptions {
+		return nil, errPollOptions
+	}
+	return out, nil
+}
+
 func (s *Service) draftFromRequest(d *ForumDraft, req DraftRequest) error {
 	title := strings.TrimSpace(req.Title)
 	if title == "" || utf8.RuneCountInString(title) > maxTitleRunes {
@@ -108,7 +152,12 @@ func (s *Service) draftFromRequest(d *ForumDraft, req DraftRequest) error {
 	if err != nil {
 		return err
 	}
+	poll, err := normalizePoll(req.PollOptions)
+	if err != nil {
+		return err
+	}
 	d.CommunityID, d.PostType, d.Title, d.Content, d.Tags, d.ImageURL = req.CommunityID, postType, title, req.Content, tags, req.ImageURL
+	d.VideoURL, d.PollOptions = req.VideoURL, poll
 	return nil
 }
 
@@ -144,13 +193,13 @@ func (s *Service) ownDraft(db *gorm.DB, userID, id uint) (*ForumDraft, error) {
 
 func (s *Service) UpdateDraft(userID, id uint, req DraftRequest) (*ForumDraft, error) {
 	var out *ForumDraft
-	var previous string
+	var previous, previousVideo string
 	err := s.repo.db.Transaction(func(tx *gorm.DB) error {
 		d, err := s.ownDraft(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
 		if err != nil {
 			return err
 		}
-		previous = d.ImageURL
+		previous, previousVideo = d.ImageURL, d.VideoURL
 		if err := s.draftFromRequest(d, req); err != nil {
 			return err
 		}
@@ -167,6 +216,9 @@ func (s *Service) UpdateDraft(userID, id uint, req DraftRequest) (*ForumDraft, e
 	if previous != out.ImageURL {
 		s.deletePostFiles(ForumPost{ImageURL: previous})
 	}
+	if previousVideo != out.VideoURL {
+		s.deletePostFiles(ForumPost{VideoURL: previousVideo})
+	}
 	return out, nil
 }
 
@@ -182,7 +234,7 @@ func (s *Service) DeleteDraft(userID, id uint) error {
 	if res.RowsAffected == 0 {
 		return errDraftNotFound
 	}
-	s.deletePostFiles(ForumPost{ImageURL: d.ImageURL})
+	s.deletePostFiles(ForumPost{ImageURL: d.ImageURL, VideoURL: d.VideoURL})
 	return nil
 }
 
@@ -212,7 +264,11 @@ func (s *Service) PublishDraft(userID, id uint) (*PostResponse, error) {
 				return errNotJoined
 			}
 		}
-		post := ForumPost{UserID: userID, CommunityID: community.ID, Category: "General", PostType: d.PostType, Title: d.Title, Content: d.Content, Tags: d.Tags, ImageURL: d.ImageURL}
+		pollJSON, _ := json.Marshal(d.PollOptions)
+		post := ForumPost{UserID: userID, CommunityID: community.ID, Category: "General", PostType: d.PostType, Title: d.Title, Content: d.Content, Tags: d.Tags, ImageURL: d.ImageURL, VideoURL: d.VideoURL}
+		if len(d.PollOptions) > 0 {
+			post.PollOptions, post.IsPoll = string(pollJSON), true
+		}
 		if err := tx.Create(&post).Error; err != nil {
 			return err
 		}

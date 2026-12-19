@@ -42,7 +42,7 @@ func meError(c *gin.Context, err error) {
 		response.Error(c, http.StatusForbidden, err.Error())
 	case errors.Is(err, errDraftLimit):
 		response.Error(c, http.StatusConflict, err.Error())
-	case errors.Is(err, errDraftTitle), errors.Is(err, errPublishTitle), errors.Is(err, errInvalidPostType), errors.Is(err, errTooManyTags), errors.Is(err, errTagTooLong):
+	case errors.Is(err, errDraftTitle), errors.Is(err, errPublishTitle), errors.Is(err, errInvalidPostType), errors.Is(err, errTooManyTags), errors.Is(err, errTagTooLong), errors.Is(err, errPollOptions), errors.Is(err, errPollOptionLong):
 		response.Error(c, http.StatusBadRequest, err.Error())
 	default:
 		log.Printf("forum: my posts request failed: %v", err)

@@ -193,7 +193,7 @@ func (h *Handler) CreateForumPost(c *gin.Context) {
 			response.Error(c, 403, msg)
 		case "community not found", "General community not found":
 			response.Error(c, 404, msg)
-		case errInvalidPostType.Error(), errTooManyTags.Error(), errTagTooLong.Error():
+		case errInvalidPostType.Error(), errTooManyTags.Error(), errTagTooLong.Error(), errPollOptions.Error(), errPollOptionLong.Error():
 			response.Error(c, 400, msg)
 		default:
 			response.Error(c, 500, msg)

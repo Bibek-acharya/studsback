@@ -58,7 +58,7 @@ func (r *Repository) MediaReferenced(key string) (bool, error) {
 	if n > 0 {
 		return true, nil
 	}
-	if err := r.db.Model(&ForumDraft{}).Where("image_url LIKE ?", like).Count(&n).Error; err != nil {
+	if err := r.db.Model(&ForumDraft{}).Where("image_url LIKE ? OR video_url LIKE ?", like, like).Count(&n).Error; err != nil {
 		return false, err
 	}
 	if n > 0 {

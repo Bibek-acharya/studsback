@@ -466,7 +466,14 @@ func (s *Service) CreateForumPost(req CreatePostRequest, userID uint) (*PostResp
 		return nil, err
 	}
 
-	pollOptionsJSON, _ := json.Marshal(req.PollOptions)
+	poll, err := normalizePoll(req.PollOptions)
+	if err != nil {
+		return nil, err
+	}
+	if req.IsPoll && len(poll) == 0 {
+		return nil, errPollOptions
+	}
+	pollOptionsJSON, _ := json.Marshal(poll)
 
 	post := &ForumPost{
 		PostType:    postType,
@@ -479,7 +486,7 @@ func (s *Service) CreateForumPost(req CreatePostRequest, userID uint) (*PostResp
 		ImageURL:    req.ImageURL,
 		VideoURL:    req.VideoURL,
 		PollOptions: string(pollOptionsJSON),
-		IsPoll:      req.IsPoll,
+		IsPoll:      len(poll) > 0,
 	}
 
 	if err := s.repo.CreatePost(post); err != nil {
