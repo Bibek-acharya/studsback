@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -687,6 +688,28 @@ func (s *Service) GetProfile(userID uint) (*ProfileResponse, error) {
 		ImageURL:       user.ImageURL,
 		Preferences:    user.Preferences,
 	}, nil
+}
+
+// ReplaceProfilePicture sets a new picture and then removes the old upload. The
+// old URL may be client-set (UpdateProfile accepts image_url), so only a plain
+// file under profiles/ that no other user points at is removed.
+func (s *Service) ReplaceProfilePicture(userID uint, url string) (*ProfileResponse, error) {
+	user, err := s.repo.FindUserByID(userID)
+	if err != nil {
+		return nil, errors.New("User not found")
+	}
+	old := user.ImageURL
+	result, err := s.UpdateProfile(userID, UpdateProfileRequest{ImageURL: url})
+	if err != nil {
+		return nil, err
+	}
+	if key, ok := strings.CutPrefix(old, "/uploads/"); ok && old != url &&
+		strings.HasPrefix(key, "profiles/") && path.Clean(key) == key && !strings.ContainsAny(key, "%\\?#") {
+		if n, err := s.repo.CountOtherUsersWithImage(userID, old); err == nil && n == 0 {
+			_ = s.docs.remove(key)
+		}
+	}
+	return result, nil
 }
 
 func (s *Service) UpdateProfile(userID uint, req UpdateProfileRequest) (*ProfileResponse, error) {

@@ -484,7 +484,7 @@ func (h *Handler) UploadProfilePicture(c *gin.Context) {
 		return
 	}
 
-	result, err := h.service.UpdateProfile(userID.(uint), UpdateProfileRequest{ImageURL: url})
+	result, err := h.service.ReplaceProfilePicture(userID.(uint), url)
 	if err != nil {
 		response.Error(c, 500, err.Error())
 		return

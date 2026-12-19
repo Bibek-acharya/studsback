@@ -62,6 +62,12 @@ func (r *Repository) CreateUser(user *User) error {
 	return nil
 }
 
+func (r *Repository) CountOtherUsersWithImage(userID uint, url string) (int64, error) {
+	var n int64
+	err := r.db.Model(&User{}).Where("id <> ? AND image_url = ?", userID, url).Count(&n).Error
+	return n, err
+}
+
 func (r *Repository) SaveUser(user *User) error {
 	return r.db.Save(user).Error
 }
