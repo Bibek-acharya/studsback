@@ -180,6 +180,17 @@ func TestChatAnswersGeneralEducationQuestionWithoutContext(t *testing.T) {
 	}
 }
 
+func TestDeterministicAnswer(t *testing.T) {
+	// The greeting names the assistant, so it must use the one brand name.
+	answer, ok := deterministicAnswer("hi")
+	if !ok {
+		t.Fatal(`"hi" should get a deterministic greeting`)
+	}
+	if !strings.Contains(answer, "Sphere AI by Studsphere") {
+		t.Fatalf("greeting should contain the brand name, got %q", answer)
+	}
+}
+
 func TestChatGivesScopeReplyForOffTopicQuestion(t *testing.T) {
 	// Off-topic questions get a fixed reply explaining what SphereAI covers,
 	// without spending an LLM call.
