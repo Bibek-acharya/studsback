@@ -8,6 +8,12 @@ services:
       - "127.0.0.1:11434:11434"
     volumes:
       - ollama_embeddings_data:/root/.ollama
+    # The .env file only reaches the backend service (env_file below), so Ollama's
+    # own settings go here: keep the model loaded, and embed with a short context
+    # (queries are short) instead of the 32768-token default (6.3 GB, slow).
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_CONTEXT_LENGTH: "512"
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |

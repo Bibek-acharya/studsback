@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -363,6 +365,11 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	cacheable := false
 	if !general {
 		validated, sources, cacheable = s.validateResponse(reply, contextItems)
+		// The model found nothing useful, and the question is not about
+		// education: say what Sphere AI covers instead of "try rephrasing".
+		if validated == databaseFallbackAnswer && classifyQuestion(retrievalMessage) == classOffTopic {
+			validated = offTopicReply
+		}
 	}
 	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
@@ -501,6 +508,12 @@ func (s *Service) retrieveContext(ctx context.Context, plan queryPlan) []context
 
 // Retrieval limits: each table query is time-boxed so one slow table cannot
 // block the others, and the merged context is capped so the prompt stays small.
+// courseContentSQL is the course text the model reads: the facts students ask
+// about (level, duration, fee, affiliation, eligibility, careers) ahead of the
+// description, which alone is often short or empty. Plain || keeps it working
+// on SQLite in tests as well as Postgres.
+const courseContentSQL = "('Level: ' || COALESCE(level,'') || ' | Duration: ' || COALESCE(duration,'') || ' | Estimated fee: ' || COALESCE(est_fee,'') || ' | Affiliation: ' || COALESCE(affiliation,'') || ' | Eligibility: ' || COALESCE(eligibility_text,'') || ' | Careers: ' || COALESCE(career_path,'') || ' | ' || COALESCE(description,''))"
+
 // generateEmbedding is a variable so tests can stand in for the embedding server.
 var generateEmbedding = embedding.GenerateEmbeddingWithContext
 
@@ -543,7 +556,7 @@ func (s *Service) vectorSearch(ctx context.Context, vec []float32) []contextResu
 		sql   string
 	}{
 		{"colleges", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
-		{"courses", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"courses", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, "+courseContentSQL+" as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE embedding IS NOT NULL AND deleted_at IS NULL AND status = 'published' AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 		{"scholarships", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 		{"exams", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 		{"news", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
@@ -609,17 +622,22 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 		table     string
 		selectSQL string
 		columns   []string
+		// extra is an AND condition applied outside the term OR-list.
+		extra string
 	}
 	queries := []tableQuery{
-		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}},
-		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}},
-		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}},
-		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
-		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}},
-		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}},
-		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
-		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(program,''))"}},
-		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}},
+		// Production keeps its colleges in institution_users (the colleges table
+		// is empty), and /find-college/<id> accepts that id.
+		{"institution_users", "SELECT id, institution_name as title, COALESCE(about,'') as description, COALESCE(about,'') as content, 'college' as type, '/find-college/' || id as url FROM institution_users WHERE ", []string{"LOWER(COALESCE(institution_name,''))", "LOWER(COALESCE(about,''))"}, "deleted_at IS NULL"},
+		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}, "deleted_at IS NULL"},
+		{"courses", "SELECT id, title, COALESCE(description,'') as description, " + courseContentSQL + " as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}, "deleted_at IS NULL AND status = 'published'"},
+		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}, "deleted_at IS NULL"},
+		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}, "deleted_at IS NULL"},
+		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}, "deleted_at IS NULL"},
+		{"news", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}, "deleted_at IS NULL"},
+		{"events", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'event' as type, '' as url FROM events WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}, "deleted_at IS NULL"},
+		{"institution_entrances", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'entrance' as type, COALESCE(title,'') as url FROM institution_entrances WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(program,''))"}, "deleted_at IS NULL"},
+		{"blogs", "SELECT id, title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'blog' as type, '' as url FROM blogs WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(excerpt,''))", "LOWER(COALESCE(content,''))"}, "deleted_at IS NULL"},
 	}
 
 	perTable := make([][]contextResult, len(queries))
@@ -634,7 +652,20 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 				args = append(args, like)
 			}
 		}
-		sql := tq.selectSQL + strings.Join(conds, " OR ") + " LIMIT 5"
+		where := strings.Join(conds, " OR ")
+		if tq.extra != "" {
+			where = tq.extra + " AND (" + where + ")"
+		}
+		// Rows whose title (the first column) matches come before rows that only
+		// mention a term in their text, then the one with the most text (the second
+		// column is each table's description), so duplicates resolve to the fullest
+		// record; without this LIMIT 5 picks arbitrary rows.
+		titleConds := make([]string, 0, len(terms))
+		for _, term := range terms {
+			titleConds = append(titleConds, tq.columns[0]+" LIKE LOWER(?)")
+			args = append(args, "%"+term+"%")
+		}
+		sql := tq.selectSQL + where + " ORDER BY CASE WHEN " + strings.Join(titleConds, " OR ") + " THEN 0 ELSE 1 END, LENGTH(" + tq.columns[1] + ") DESC, id LIMIT 5"
 
 		wg.Add(1)
 		go func() {
@@ -658,6 +689,16 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 	return results
 }
 
+var htmlTag = regexp.MustCompile(`<[^>]*>`)
+
+// stripHTML turns rich-text fields (course eligibility, blog bodies) into plain
+// text so markup does not eat the model's space or get echoed in answers.
+func stripHTML(s string) string {
+	s = htmlTag.ReplaceAllString(s, " ")
+	s = strings.ReplaceAll(html.UnescapeString(s), "\u00a0", " ")
+	return strings.Join(strings.Fields(s), " ")
+}
+
 func (s *Service) buildContext(items []contextResult) string {
 	if len(items) == 0 {
 		return ""
@@ -676,6 +717,7 @@ func (s *Service) buildContext(items []contextResult) string {
 		if content == "" {
 			content = item.Description
 		}
+		content = stripHTML(content)
 		runes := []rune(content)
 		if len(runes) > 2000 {
 			content = string(runes[:2000]) + "..."

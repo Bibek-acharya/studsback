@@ -67,7 +67,7 @@ func seededDB(t *testing.T) *gorm.DB {
 		t.Fatalf("get sql db: %v", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text)`).Error; err != nil {
+	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text, deleted_at datetime)`).Error; err != nil {
 		t.Fatalf("create colleges: %v", err)
 	}
 	if err := db.Exec(`INSERT INTO colleges (id, name, description, location) VALUES (12, 'KIST College', 'KIST offers BIT and BSc CSIT.', 'Kathmandu')`).Error; err != nil {
@@ -406,5 +406,132 @@ func TestChatSaysSoWhenTheSearchTimesOut(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "taking too long") || strings.Contains(buf.String(), "couldn't find") {
 		t.Fatalf("reply = %q, want the timeout message", buf.String())
+	}
+}
+
+// Colleges live in institution_users in production (the colleges table is
+// empty), so keyword search must read it and link to /find-college/<id>.
+func TestKeywordSearchFindsInstitutionColleges(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	if err := s.db.Exec(`CREATE TABLE institution_users (id integer primary key, institution_name text, about text, deleted_at datetime)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`INSERT INTO institution_users (id, institution_name, about, deleted_at) VALUES
+		(42, 'KIST Institute', 'Offers BIT.', NULL),
+		(43, 'KIST Old Campus', 'Closed.', '2026-01-01')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var found []contextResult
+	for _, it := range s.keywordSearch(context.Background(), []string{"kist"}) {
+		if it.Type == "college" && it.URL == "/find-college/42" {
+			found = append(found, it)
+		}
+		if it.Title == "KIST Old Campus" {
+			t.Errorf("a deleted institution was returned: %+v", it)
+		}
+	}
+	if len(found) != 1 || found[0].Title != "KIST Institute" {
+		t.Fatalf("institution results = %+v, want KIST Institute at /find-college/42", found)
+	}
+}
+
+// A model "not in database" reply to a question that is not about education
+// is a scope reply, not a suggestion to rephrase.
+func TestOffTopicQuestionGetsScopeReplyEvenWhenSomethingMatched(t *testing.T) {
+	s := newFakeService(&fakeProvider{reply: `{"answer":"I don't see that in our database.","sources":[]}`})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "who won the kist football match"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), offTopicReply) {
+		t.Fatalf("stream = %q, want the scope reply", buf.String())
+	}
+}
+
+func seedCourses(t *testing.T, s *Service) {
+	t.Helper()
+	if err := s.db.Exec(`CREATE TABLE courses (id integer primary key, title text, description text, field text,
+		level text, duration text, est_fee text, affiliation text, eligibility_text text, career_path text, status text DEFAULT 'published', deleted_at datetime)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`INSERT INTO courses (id, title, description, field, level, duration, est_fee, affiliation, eligibility_text, career_path, deleted_at) VALUES
+		(122, 'BBA', '', '', '', '', '', '', '', '', '2026-09-01'),
+		(5, 'MBA in Finance', 'A BBA graduate can continue here for money matters.', 'Management', 'Master', '2 years', '', '', '', '', NULL),
+		(10, 'Bachelor of Business Administration (BBA)', 'Four-year management degree.', 'Management', 'Bachelor', '4 years', 'NPR 6,00,000', 'Tribhuvan University', 'Pass +2 with 45%', 'Manager, analyst', NULL)`).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A soft-deleted course must never reach the model, and among live matches the
+// course whose title matches comes first and carries its facts.
+func TestKeywordSearchSkipsDeletedAndRanksTitleMatchesWithFacts(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	seedCourses(t, s)
+
+	var courses []contextResult
+	for _, it := range s.keywordSearch(context.Background(), []string{"bba"}) {
+		if it.Type == "course" {
+			courses = append(courses, it)
+		}
+	}
+	if len(courses) != 2 {
+		t.Fatalf("courses = %+v, want the two live matches only", courses)
+	}
+	for _, c := range courses {
+		if c.ID == 122 {
+			t.Fatalf("soft-deleted course 122 was returned")
+		}
+	}
+	if courses[0].ID != 10 {
+		t.Errorf("first = %d, want 10 (title match) before 5 (description mention)", courses[0].ID)
+	}
+	for _, want := range []string{"4 years", "NPR 6,00,000", "Tribhuvan University", "Pass +2 with 45%", "Manager, analyst", "Four-year management degree."} {
+		if !strings.Contains(courses[0].Content, want) {
+			t.Errorf("content %q is missing %q", courses[0].Content, want)
+		}
+	}
+}
+
+func TestBuildContextStripsHTMLFromContent(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	out := s.buildContext([]contextResult{{
+		Type: "course", Title: "BBA", URL: "/course-finder/10",
+		Content: `Eligibility: <p><strong style="color: red">Applicants&nbsp;must</strong></p><ul><li>Pass +2 &amp; 45%</li></ul>`,
+	}})
+	if strings.ContainsAny(out, "<>") || strings.Contains(out, "&nbsp;") || strings.Contains(out, "&amp;") {
+		t.Fatalf("context still has markup: %q", out)
+	}
+	if !strings.Contains(out, "Applicants must Pass +2 & 45%") {
+		t.Fatalf("context = %q, want readable text with single spaces", out)
+	}
+}
+
+// Several courses can share a title (BBS has five live rows). The draft one is
+// hidden, and of the published ones the richest comes first, so the answer links
+// the course page that actually has content.
+func TestKeywordSearchPrefersPublishedAndRichestAmongSameTitle(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	seedCourses(t, s)
+	if err := s.db.Exec(`INSERT INTO courses (id, title, description, status) VALUES
+		(3, 'Bachelor of Business Studies (BBS)', 'Draft copy, long long long long long long long long long long long long text.', 'draft'),
+		(22, 'Bachelor of Business Studies (BBS)', 'Short.', 'published'),
+		(191, 'Bachelor of Business Studies (BBS)', 'The fullest description of the BBS degree with admission details.', 'published')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var ids []uint
+	for _, it := range s.keywordSearch(context.Background(), []string{"bbs"}) {
+		if it.Type == "course" {
+			ids = append(ids, it.ID)
+		}
+	}
+	if len(ids) != 2 || ids[0] != 191 || ids[1] != 22 {
+		t.Fatalf("course ids = %v, want [191 22] (draft 3 hidden, richest first)", ids)
 	}
 }
