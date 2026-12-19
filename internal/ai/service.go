@@ -38,6 +38,24 @@ type contextResult struct {
 	URL         string `json:"url,omitempty"`
 }
 
+// sourceLink is one cited source with the page it points to, streamed to the
+// client so it can render a link chip under the answer.
+type sourceLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+	Type  string `json:"type"`
+}
+
+// pagePath is the in-app page for a context item, or "" when the item has no
+// page of its own. Only real paths become links; other types keep a display
+// name in URL, which must never turn into a chip href.
+func pagePath(item contextResult) string {
+	if strings.HasPrefix(item.URL, "/") {
+		return item.URL
+	}
+	return ""
+}
+
 type Service struct {
 	db       *gorm.DB
 	sessions map[string][]Message
@@ -172,6 +190,8 @@ func (t chatTimings) log(result string) {
 //   - data: {"status":"..."}\n\n before retrieval
 //   - data: {"token":"..."}\n\n for each streamed chunk
 //   - data: {"replace":"..."}\n\n when validation changed the streamed text
+//   - data: {"sources":[{"label":"...","url":"...","type":"..."}]}\n\n with the
+//     validated citations and their pages, before done
 //   - data: {"done":true}\n\n when finished
 //   - data: {"error":"..."}\n\n on failure
 //
@@ -281,13 +301,17 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 
 	validateStart := time.Now()
 	validated := reply
+	var sources []sourceLink
 	if !general {
-		validated = s.validateResponse(reply, contextItems)
+		validated, sources = s.validateResponse(reply, contextItems)
 	}
 	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
 	if validated != streamed.String() && validated != "" {
 		s.writeEvent(stream, map[string]string{"replace": validated})
+	}
+	if len(sources) > 0 {
+		s.writeEvent(stream, map[string][]sourceLink{"sources": sources})
 	}
 
 	// Store validated version in session (for conversation context)
@@ -438,8 +462,8 @@ func (s *Service) vectorSearch(ctx context.Context, vec []float32) []contextResu
 		table string
 		sql   string
 	}{
-		{"colleges", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
-		{"courses", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"colleges", fmt.Sprintf("SELECT id, COALESCE(name,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
+		{"courses", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 		{"scholarships", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 		{"exams", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
 		{"news", fmt.Sprintf("SELECT id, COALESCE(title,'') as title, COALESCE(excerpt,'') as description, COALESCE(content,'') as content, 'news' as type, '' as url FROM news WHERE embedding IS NOT NULL AND deleted_at IS NULL AND vector_dims(embedding) = %d AND embedding <=> '%s'::vector < 1.5 ORDER BY embedding <=> '%s'::vector LIMIT 5", len(vec), vectorStr, vectorStr)},
@@ -490,8 +514,8 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 		columns   []string
 	}
 	queries := []tableQuery{
-		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, COALESCE(name,'') as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}},
-		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '' as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}},
+		{"colleges", "SELECT id, name as title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'college' as type, '/find-college/' || id as url FROM colleges WHERE ", []string{"LOWER(COALESCE(name,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(location,''))"}},
+		{"courses", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'course' as type, '/course-finder/' || id as url FROM courses WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(field,''))"}},
 		{"scholarships", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'scholarship' as type, '' as url FROM scholarships WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))", "LOWER(COALESCE(provider,''))"}},
 		{"exams", "SELECT id, title, COALESCE(description,'') as description, COALESCE(description,'') as content, 'exam' as type, COALESCE(title,'') as url FROM exams WHERE ", []string{"LOWER(COALESCE(title,''))", "LOWER(COALESCE(description,''))"}},
 		{"site_pages", "SELECT id, title, content as description, content as content, 'page' as type, slug as url FROM site_pages WHERE ", []string{"LOWER(title)", "LOWER(content)"}},
@@ -546,7 +570,11 @@ func (s *Service) buildContext(items []contextResult) string {
 		if i > 0 {
 			b.WriteString("\n---\n")
 		}
-		fmt.Fprintf(&b, "[%s] %s\n", item.Type, item.Title)
+		fmt.Fprintf(&b, "[%s] %s", item.Type, item.Title)
+		if page := pagePath(item); page != "" {
+			fmt.Fprintf(&b, " (%s)", page)
+		}
+		b.WriteString("\n")
 		content := item.Content
 		if content == "" {
 			content = item.Description
@@ -582,7 +610,8 @@ func (s *Service) buildSystemPrompt(contextStr string) string {
 		"Output ONLY the raw JSON object — no markdown code fences, no text before or after it.\n" +
 		"10. The \"sources\" array must list ALL sources cited in your answer.\n" +
 		"11. Only include sources that appear in the CONTEXT section below.\n" +
-		"12. For any non-social answer, at least one source is required. If no source supports the answer, use the database fallback sentence.\n\n" +
+		"12. For any non-social answer, at least one source is required. If no source supports the answer, use the database fallback sentence.\n" +
+		"13. When you cite a college or course, also mention its page.\n\n" +
 		"CORRECT examples:\n" +
 		"- Student: \"What courses does KU offer?\"\n" +
 		"- Assistant: {\"answer\": \"Kathmandu University offers BE in Computer Engineering, BE in Electrical Engineering, and BE in Mechanical Engineering [College: Kathmandu University].\", \"sources\": [\"College: Kathmandu University\"]}\n" +
@@ -598,8 +627,10 @@ type structuredResponse struct {
 }
 
 // validateResponse parses the LLM's JSON response, validates cited sources
-// against the retrieved context items, and strips invalid citations.
-func (s *Service) validateResponse(raw string, contextItems []contextResult) string {
+// against the retrieved context items, and strips invalid citations. It also
+// returns a link for each validated source that has an in-app page, in
+// citation order.
+func (s *Service) validateResponse(raw string, contextItems []contextResult) (string, []sourceLink) {
 	// Try to parse as JSON, tolerating markdown fences or surrounding prose.
 	var resp structuredResponse
 	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &resp); err != nil {
@@ -607,46 +638,51 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) str
 		// without valid JSON. Show the answer instead of the database fallback.
 		log.Printf("ai: failed to parse structured response: %v — showing raw reply", err)
 		if trimmed := strings.TrimSpace(raw); trimmed != "" {
-			return trimmed
+			return trimmed, nil
 		}
-		return "I don't see that in our database. Try rephrasing or ask about a different topic."
+		return "I don't see that in our database. Try rephrasing or ask about a different topic.", nil
 	}
 
-	// Build valid source labels from context; match model citations fuzzily
-	// since models paraphrase titles and whitespace.
-	validSources := make([]string, 0, len(contextItems))
-	for _, item := range contextItems {
-		validSources = append(validSources, fmt.Sprintf("%s: %s", capitalize(item.Type), item.Title))
-	}
-
-	sourceMatches := func(src string) bool {
-		for _, label := range validSources {
-			if citationFuzzyMatch(src, label) {
-				return true
+	// sourceItem resolves a model citation to the context item it names;
+	// matching is fuzzy since models paraphrase titles and whitespace.
+	sourceItem := func(src string) (contextResult, bool) {
+		for _, item := range contextItems {
+			if citationFuzzyMatch(src, fmt.Sprintf("%s: %s", capitalize(item.Type), item.Title)) {
+				return item, true
 			}
 		}
-		return false
+		return contextResult{}, false
 	}
 
-	// Filter sources
+	// Filter sources and collect the pages of the ones that survived.
 	var valid []string
+	var links []sourceLink
+	seen := make(map[string]struct{}, len(resp.Sources))
 	for _, src := range resp.Sources {
-		if sourceMatches(src) {
-			valid = append(valid, src)
-		} else {
+		item, ok := sourceItem(src)
+		if !ok {
 			log.Printf("ai: stripping invalid source citation: %q", src)
+			continue
+		}
+		valid = append(valid, src)
+		label := fmt.Sprintf("%s: %s", capitalize(item.Type), item.Title)
+		if page := pagePath(item); page != "" {
+			if _, dup := seen[label]; !dup {
+				seen[label] = struct{}{}
+				links = append(links, sourceLink{Label: label, URL: page, Type: item.Type})
+			}
 		}
 	}
 
 	// Knowledge answers must cite at least one retrieved source.
 	if len(valid) == 0 {
-		return "I don't see that in our database. Try rephrasing or ask about a different topic."
+		return "I don't see that in our database. Try rephrasing or ask about a different topic.", nil
 	}
 
 	// Strip invalid citations from answer text
 	answer := resp.Answer
 	for _, src := range resp.Sources {
-		if !sourceMatches(src) {
+		if _, ok := sourceItem(src); !ok {
 			// Remove [SourceType: Name] pattern
 			citation := "[" + src + "]"
 			answer = strings.ReplaceAll(answer, citation, "")
@@ -656,10 +692,10 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) str
 	// Clean up extra whitespace
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		return "I don't see that in our database. Try rephrasing or ask about a different topic."
+		return "I don't see that in our database. Try rephrasing or ask about a different topic.", nil
 	}
 
-	return answer
+	return answer, links
 }
 
 // extractJSONObject strips markdown fences / surrounding prose and returns the

@@ -60,7 +60,7 @@ func seededDB(t *testing.T) *gorm.DB {
 	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text)`).Error; err != nil {
 		t.Fatalf("create colleges: %v", err)
 	}
-	if err := db.Exec(`INSERT INTO colleges (id, name, description, location) VALUES (1, 'KIST College', 'KIST offers BIT and BSc CSIT.', 'Kathmandu')`).Error; err != nil {
+	if err := db.Exec(`INSERT INTO colleges (id, name, description, location) VALUES (12, 'KIST College', 'KIST offers BIT and BSc CSIT.', 'Kathmandu')`).Error; err != nil {
 		t.Fatalf("seed colleges: %v", err)
 	}
 	return db
@@ -122,6 +122,27 @@ func TestChatReplacesStreamedTextWhenValidationRejectsIt(t *testing.T) {
 	done := strings.Index(out, `"done"`)
 	if done == -1 || replace > done {
 		t.Fatalf("want replace before done, got %q", out)
+	}
+}
+
+func TestChatEmitsSourceLinks(t *testing.T) {
+	// B14: a cited college must come back with the link to its page, so the
+	// frontend can render a source chip under the answer.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College]","sources":["College: KIST College"]}`})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST"})
+	out := buf.String()
+	if !strings.Contains(out, `"url":"/find-college/12"`) {
+		t.Fatalf("want the college page link in a sources event, got %q", out)
+	}
+	sources := strings.Index(out, `"sources"`)
+	done := strings.Index(out, `"done"`)
+	if sources == -1 || done == -1 || sources > done {
+		t.Fatalf("want sources before done, got %q", out)
 	}
 }
 
@@ -191,15 +212,24 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("valid json keeps cited answer", func(t *testing.T) {
 		raw := `{"answer": "KU offers BE [College: Kathmandu University].", "sources": ["College: Kathmandu University"]}`
-		got := s.validateResponse(raw, ctx)
+		got, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "KU offers BE") {
 			t.Fatalf("got %q", got)
 		}
 	})
 
+	t.Run("cited source returns its page link", func(t *testing.T) {
+		ctx := []contextResult{{Type: "college", Title: "KIST College", URL: "/find-college/12"}}
+		raw := `{"answer": "KIST offers BIT [College: KIST College].", "sources": ["College: KIST College"]}`
+		_, sources := s.validateResponse(raw, ctx)
+		if len(sources) != 1 || sources[0] != (sourceLink{Label: "College: KIST College", URL: "/find-college/12", Type: "college"}) {
+			t.Fatalf("got %#v", sources)
+		}
+	})
+
 	t.Run("fenced json is extracted", func(t *testing.T) {
 		raw := "```json\n{\"answer\": \"KU exists [College: Kathmandu University].\", \"sources\": [\"College: Kathmandu University\"]}\n```"
-		got := s.validateResponse(raw, ctx)
+		got, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "KU exists") {
 			t.Fatalf("got %q", got)
 		}
@@ -207,7 +237,7 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("plain text reply is shown, not database fallback", func(t *testing.T) {
 		raw := "The best colleges in Nepal include Kathmandu University [College: Kathmandu University]."
-		got := s.validateResponse(raw, ctx)
+		got, _ := s.validateResponse(raw, ctx)
 		if strings.Contains(got, "don't see that") {
 			t.Fatalf("parse failure must not return the database fallback, got %q", got)
 		}
@@ -219,7 +249,7 @@ func TestValidateResponse(t *testing.T) {
 	t.Run("paraphrased citation with whitespace mismatch is kept", func(t *testing.T) {
 		raw := `{"answer": "Programs include BEc-LL.B [Course: Bachelor of Economics & Bachelor of Law(BEc-LL.B)].", "sources": ["Course: Bachelor of Economics & Bachelor of Law(BEc-LL.B)"]}`
 		ctx := []contextResult{{Type: "course", Title: "Bachelor of Economics & Bachelor of Law (BEc-LL.B)"}}
-		got := s.validateResponse(raw, ctx)
+		got, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "Programs include") || strings.Contains(got, "don't see that") {
 			t.Fatalf("whitespace-differing citation must validate, got %q", got)
 		}
@@ -227,14 +257,14 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("unrelated citation is stripped and answer falls back", func(t *testing.T) {
 		raw := `{"answer": "MIT is great [College: MIT].", "sources": ["College: MIT"]}`
-		got := s.validateResponse(raw, ctx)
+		got, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "don't see that") {
 			t.Fatalf("unrelated source must trigger fallback, got %q", got)
 		}
 	})
 
 	t.Run("empty reply falls back", func(t *testing.T) {
-		got := s.validateResponse("", ctx)
+		got, _ := s.validateResponse("", ctx)
 		if !strings.Contains(got, "don't see that") {
 			t.Fatalf("got %q", got)
 		}
