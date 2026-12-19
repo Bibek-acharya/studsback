@@ -13,18 +13,31 @@ import (
 	"studsphere/backend/internal/search/queryparser"
 	"studsphere/backend/internal/search/ranking"
 	"studsphere/backend/internal/search/retrieval"
+	"studsphere/backend/internal/shared/config"
 
 	"gorm.io/gorm"
 )
 
 type SearchService struct {
-	meiliRetriever   *retrieval.MeilisearchRetriever
-	vecRetriever     *retrieval.VectorRetriever
+	meiliRetriever   candidateRetriever
+	vecRetriever     candidateRetriever
 	rrf              *ranking.RRFScorer
 	exactMatcher     *ranking.ExactMatcher
 	businessBoost    *ranking.BusinessBooster
 	db               *gorm.DB
 	embeddingEnabled bool
+}
+
+// candidateRetriever is the retrieval capability search needs from a backend.
+// Kept narrow so tests can fake a retriever without a live index or database.
+type candidateRetriever interface {
+	Search(ctx context.Context, req retrieval.SearchRequest) ([]retrieval.Candidate, error)
+}
+
+// facetRetriever is the optional capability to aggregate facet counts; only the
+// keyword backend implements it today.
+type facetRetriever interface {
+	GetFacets(ctx context.Context, req retrieval.SearchRequest, facetAttributes []string) map[string]map[string]int
 }
 
 type HybridSearchRequest struct {
@@ -108,8 +121,14 @@ func (s *SearchService) Search(ctx context.Context, req HybridSearchRequest) *Se
 	meiliErrCh := make(chan error, 1)
 	vecErrCh := make(chan error, 1)
 
+	// ponytail: bound keyword retrieval too. Without this a hung Meilisearch
+	// blocks the whole request: the vector and facet caps below are never
+	// reached because they run after this receive.
+	mctx, mcancel := context.WithTimeout(ctx, config.AppConfig.SearchMeiliTimeout)
+	defer mcancel()
+
 	go func() {
-		candidates, err := s.meiliRetriever.Search(ctx, retrievalReq)
+		candidates, err := s.meiliRetriever.Search(mctx, retrievalReq)
 		if err != nil {
 			log.Printf("search: meilisearch error: %v", err)
 			meiliErrCh <- err
@@ -140,22 +159,44 @@ func (s *SearchService) Search(ctx context.Context, req HybridSearchRequest) *Se
 	// ponytail: nothing reads facets (search page ignores them) — only fetch when asked via ?facets=1
 	if req.IncludeFacets {
 		go func() {
-			facets := s.meiliRetriever.GetFacets(ctx, retrievalReq, []string{"location", "college_type", "rating"})
+			facets := map[string]map[string]int{}
+			if fr, ok := s.meiliRetriever.(facetRetriever); ok {
+				facets = fr.GetFacets(ctx, retrievalReq, []string{"location", "college_type", "rating"})
+			}
 			facetsCh <- facets
 		}()
 	}
 
-	meiliResults := <-meiliCh
-	meiliErr := <-meiliErrCh
+	// The retriever gets mctx, but the select is what guarantees the bound:
+	// a backend that ignores its context still cannot hold the request.
+	var meiliResults []retrieval.Candidate
+	var meiliErr error
+	meiliStart := time.Now()
+	select {
+	case meiliResults = <-meiliCh:
+		meiliErr = <-meiliErrCh
+	case <-mctx.Done():
+		meiliErr = mctx.Err()
+		log.Printf("search: meilisearch gave up after %s", time.Since(meiliStart))
+	}
+	meiliDur := time.Since(meiliStart)
 
 	// ponytail: cold embedding APIs take ~60s; never let vector/facets block keyword results
 	var vecResults []retrieval.Candidate
 	var vecErr error
+	vecStart := time.Now()
 	select {
 	case vecResults = <-vecCh:
 		vecErr = <-vecErrCh
 	case <-time.After(3 * time.Second):
 		vecErr = errors.New("vector search timed out")
+	}
+	vecDur := time.Since(vecStart)
+
+	logSearch := func(quality string, results int) {
+		log.Printf("search: q=%q cat=%s intent=%s location=%s results=%d meili_ms=%d vec_ms=%d total_ms=%d quality=%s",
+			req.Query, cat, req.Intent, req.Location, results,
+			meiliDur.Milliseconds(), vecDur.Milliseconds(), time.Since(start).Milliseconds(), quality)
 	}
 
 	var facets map[string]map[string]int
@@ -181,6 +222,7 @@ func (s *SearchService) Search(ctx context.Context, req HybridSearchRequest) *Se
 	// If keyword search failed and there's nothing from vector, report error.
 	// (Meilisearch success with zero hits is a genuine empty, not an error.)
 	if meiliErr != nil && vecResults == nil {
+		logSearch("error", 0)
 		return &SearchResponse{
 			Items:           []SearchItem{},
 			Category:        nil,
@@ -280,7 +322,7 @@ func (s *SearchService) Search(ctx context.Context, req HybridSearchRequest) *Se
 
 	pages := int(math.Ceil(float64(total) / float64(req.Limit)))
 
-	log.Printf("search: q=%q cat=%s intent=%s location=%s results=%d latency=%s", req.Query, cat, req.Intent, req.Location, total, time.Since(start))
+	logSearch(quality, total)
 
 	return &SearchResponse{
 		Items:       items,
