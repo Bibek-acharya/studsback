@@ -39,9 +39,12 @@ type contextResult struct {
 }
 
 type Service struct {
-	db         *gorm.DB
-	sessions   map[string][]Message
-	sessionsMu sync.RWMutex
+	db       *gorm.DB
+	sessions map[string][]Message
+	// lastContext remembers the items retrieved for each session's latest
+	// answer, so a follow-up question can resolve against them.
+	lastContext map[string][]contextResult
+	sessionsMu  sync.RWMutex
 	// sessionLocks serializes chats with the same session ID so history is ordered.
 	sessionLocks   map[string]*sync.Mutex
 	sessionLocksMu sync.Mutex
@@ -55,6 +58,7 @@ func NewService(db *gorm.DB) *Service {
 	return &Service{
 		db:           db,
 		sessions:     make(map[string][]Message),
+		lastContext:  make(map[string][]contextResult),
 		sessionLocks: make(map[string]*sync.Mutex),
 		llmSlots:     make(chan struct{}, maxConcurrentRequests()),
 		httpClient:   &http.Client{Timeout: 180 * time.Second},
@@ -206,10 +210,11 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	}
 
 	retrievalStart := time.Now()
-	plan := s.planQuery(ctx, req.Message, req.History)
+	plan := s.planQuery(ctx, req.Message, s.planningHistory(sessionID, req.History))
 	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
 	contextItems := s.retrieveContext(rctx, plan)
 	rcancel()
+	s.rememberContext(sessionID, contextItems)
 	timings.Retrieval = time.Since(retrievalStart)
 	log.Printf("ai: RAG retrieved %d context items for query: %q", len(contextItems), plan.searchText())
 	contextStr := s.buildContext(contextItems)
@@ -266,6 +271,37 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 
 	s.writeDone(stream)
 	return nil
+}
+
+// planningHistory is the conversation used to plan a query: the client's
+// history plus a summary of the items retrieved for this session's previous
+// answer. The answer text alone is unreliable (validation strips citations),
+// so the retrieved titles are appended as the last assistant turn.
+func (s *Service) planningHistory(sessionID string, history []Message) []Message {
+	s.sessionsMu.RLock()
+	items := s.lastContext[sessionID]
+	s.sessionsMu.RUnlock()
+	if len(items) == 0 {
+		return history
+	}
+	titles := make([]string, 0, len(items))
+	for _, item := range items {
+		titles = append(titles, item.Title)
+	}
+	merged := make([]Message, 0, len(history)+1)
+	merged = append(merged, history...)
+	merged = append(merged, Message{Role: "assistant", Content: strings.Join(titles, ", ")})
+	return merged
+}
+
+// rememberContext stores the items retrieved for a session's latest answer.
+func (s *Service) rememberContext(sessionID string, items []contextResult) {
+	s.sessionsMu.Lock()
+	if s.lastContext == nil {
+		s.lastContext = make(map[string][]contextResult)
+	}
+	s.lastContext[sessionID] = items
+	s.sessionsMu.Unlock()
 }
 
 func (s *Service) writeSSE(stream io.Writer, token string) {

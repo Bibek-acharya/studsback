@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"studsphere/backend/internal/shared/config"
@@ -76,6 +77,70 @@ func TestPlanQueryFallsBackOnExtractionError(t *testing.T) {
 	plan := s.planQuery(context.Background(), "fees?", nil)
 	if !reflect.DeepEqual(plan.Terms, []string{"fees"}) {
 		t.Fatalf("Terms = %v, want the rule-based [fees]", plan.Terms)
+	}
+}
+
+func TestResolveFollowUpUsesPreviousCollege(t *testing.T) {
+	history := []Message{
+		{Role: "user", Content: "KIST"},
+		{Role: "assistant", Content: "KIST College & SS ... offers BIT ..."},
+	}
+	plan := queryPlan{Terms: []string{"fee", "bit"}}
+	got := resolveFollowUp(plan, history)
+	if got.College != "KIST College & SS" {
+		t.Fatalf("College = %q, want KIST College & SS", got.College)
+	}
+}
+
+func TestResolveFollowUpUsesPreviousCourse(t *testing.T) {
+	history := []Message{{Role: "assistant", Content: "We found BIT and BCA programs."}}
+	plan := queryPlan{Terms: []string{"fee"}}
+	got := resolveFollowUp(plan, history)
+	if got.Course != "BIT" {
+		t.Fatalf("Course = %q, want BIT", got.Course)
+	}
+}
+
+func TestResolveFollowUpKeepsExplicitEntity(t *testing.T) {
+	history := []Message{{Role: "assistant", Content: "KIST College offers BIT."}}
+	plan := queryPlan{College: "Pulchowk Campus", Terms: []string{"fee"}}
+	got := resolveFollowUp(plan, history)
+	if got.College != "Pulchowk Campus" {
+		t.Fatalf("College = %q, want the named Pulchowk Campus", got.College)
+	}
+}
+
+func TestPlanQueryResolvesFollowUpFromHistory(t *testing.T) {
+	withPlanningModel(t)
+	s := newFakeService(&fakeProvider{reply: `{"terms":["wrong"]}`})
+	history := []Message{{Role: "assistant", Content: "KIST College offers BIT"}}
+
+	plan := s.planQuery(context.Background(), "fees there", history)
+	if plan.College != "KIST College" {
+		t.Fatalf("College = %q, want KIST College", plan.College)
+	}
+	if len(plan.Terms) == 0 || plan.Terms[0] != "kist" {
+		t.Fatalf("Terms = %v, want the resolved entity first", plan.Terms)
+	}
+}
+
+func TestPlanningHistoryAppendsLastContext(t *testing.T) {
+	s := &Service{}
+	s.rememberContext("ses1", []contextResult{
+		{Type: "college", Title: "KIST College"},
+		{Type: "course", Title: "BIT"},
+	})
+	history := []Message{{Role: "user", Content: "hi"}}
+
+	got := s.planningHistory("ses1", history)
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2", len(got))
+	}
+	if got[0].Content != "hi" {
+		t.Fatalf("history not preserved: %#v", got)
+	}
+	if !strings.Contains(got[1].Content, "KIST College") || !strings.Contains(got[1].Content, "BIT") {
+		t.Fatalf("last message = %q, want the retrieved titles", got[1].Content)
 	}
 }
 

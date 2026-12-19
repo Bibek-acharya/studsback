@@ -166,14 +166,13 @@ func needsExtraction(plan queryPlan) bool {
 }
 
 // planQuery turns a message into search terms and entities. It is rule-based
-// first; the extraction model is consulted only when the rules leave too
-// little to search for, and any failure falls back to the rule-based plan so
+// first; follow-up messages borrow the entities the conversation last
+// mentioned, and the extraction model is consulted only when the rules leave
+// too little to search for. Any failure falls back to the rule-based plan so
 // planning can never fail a chat.
-//
-// history is where follow-up pronoun resolution will happen (a later task);
-// for now the message is planned on its own.
 func (s *Service) planQuery(ctx context.Context, message string, history []Message) queryPlan {
 	plan := ruleBasedPlan(message)
+	plan = resolveFollowUp(plan, history)
 	if !needsExtraction(plan) || s.provider == nil {
 		return plan
 	}
@@ -250,4 +249,186 @@ func capTerms(terms []string) []string {
 		return terms[:maxQueryTerms]
 	}
 	return terms
+}
+
+// anaphoraTerms point back at the previous turn instead of naming anything.
+// English pronouns are stopwords and never reach plan.Terms; the Nepali ones
+// survive normalization, so a plan carrying one is a follow-up even when the
+// message also names a course.
+var anaphoraTerms = map[string]struct{}{
+	"there": {}, "its": {}, "same": {}, "tyo": {}, "teta": {},
+	"tesko": {}, "tyahi": {}, "tyasko": {}, "yo": {},
+}
+
+// isFollowUpPlan reports whether a plan needs the previous turn's entities:
+// the message named none, or it carries an anaphor.
+func isFollowUpPlan(plan queryPlan) bool {
+	if plan.College == "" && plan.Course == "" && plan.Location == "" {
+		return true
+	}
+	for _, term := range plan.Terms {
+		if _, ok := anaphoraTerms[term]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveFollowUp fills a follow-up plan from the entity the conversation
+// last mentioned. A message that names its own entity and carries no anaphor
+// is left alone, and a history with nothing recognizable changes nothing.
+func resolveFollowUp(plan queryPlan, history []Message) queryPlan {
+	if len(history) == 0 || !isFollowUpPlan(plan) {
+		return plan
+	}
+	kind, name := lastMentionedEntity(history)
+	return fillEntity(plan, kind, name)
+}
+
+// lastMentionedEntity scans the conversation newest-first and returns the
+// first entity it recognizes: a college or university name, a course, or a
+// city.
+func lastMentionedEntity(history []Message) (kind, name string) {
+	for i := len(history) - 1; i >= 0; i-- {
+		content := history[i].Content
+		if college := collegeMention(content); college != "" {
+			return "college", college
+		}
+		terms := normalizeTerms(content)
+		if course := expandAliases(terms); course != "" {
+			return "course", course
+		}
+		for _, term := range terms {
+			if _, ok := knownLocations[term]; ok {
+				return "location", capitalize(term)
+			}
+		}
+	}
+	return "", ""
+}
+
+// fillEntity records a resolved entity on the plan and moves its words to the
+// front of the search terms. It never overwrites an entity the message named.
+func fillEntity(plan queryPlan, kind, name string) queryPlan {
+	if name == "" {
+		return plan
+	}
+	switch kind {
+	case "college":
+		if plan.College != "" {
+			return plan
+		}
+		plan.College = name
+	case "course":
+		if plan.Course != "" {
+			return plan
+		}
+		plan.Course = name
+	case "location":
+		if plan.Location != "" {
+			return plan
+		}
+		plan.Location = name
+	default:
+		return plan
+	}
+	plan.Terms = prependEntityTerms(plan.Terms, name)
+	return plan
+}
+
+// prependEntityTerms puts an entity's normalized words first in the search
+// terms, deduplicated and capped, so keyword search matches the entity itself
+// and not just the rest of the sentence. A multi-word name is split because
+// each LIKE term is matched on its own.
+func prependEntityTerms(terms []string, name string) []string {
+	entityTerms := normalizeTerms(name)
+	if len(entityTerms) == 0 {
+		return terms
+	}
+	seen := make(map[string]struct{}, len(terms)+len(entityTerms))
+	merged := make([]string, 0, len(terms)+len(entityTerms))
+	for _, term := range append(entityTerms, terms...) {
+		if _, ok := seen[term]; ok {
+			continue
+		}
+		seen[term] = struct{}{}
+		merged = append(merged, term)
+	}
+	return capTerms(merged)
+}
+
+// questionWords are capitalized only because they start a sentence; they are
+// never part of an entity name.
+var questionWords = map[string]struct{}{
+	"a": {}, "all": {}, "an": {}, "any": {}, "are": {}, "best": {}, "can": {},
+	"do": {}, "does": {}, "find": {}, "give": {}, "good": {}, "how": {}, "is": {},
+	"list": {}, "show": {}, "tell": {}, "the": {}, "top": {}, "what": {},
+	"when": {}, "where": {}, "which": {}, "who": {}, "why": {},
+}
+
+// collegeMention pulls a college or university name out of free text, e.g.
+// "KIST College & SS offers BIT" -> "KIST College & SS". It returns "" when
+// the word stands alone ("which college is best").
+func collegeMention(content string) string {
+	tokens := strings.Fields(content)
+	for i, token := range tokens {
+		word := strings.ToLower(trimToken(token))
+		if word != "college" && word != "university" {
+			continue
+		}
+		start, end := i, i
+		for start > 0 && isNameWord(tokens[start-1]) && !isQuestionWord(tokens[start-1]) {
+			start--
+		}
+		for end+1 < len(tokens) && isNameWord(tokens[end+1]) && !isNameBoundary(tokens[end]) {
+			end++
+		}
+		name := strings.Join(nameWords(tokens[start:end+1]), " ")
+		if name == "" || strings.EqualFold(name, word) {
+			continue
+		}
+		return name
+	}
+	return ""
+}
+
+// nameWords trims edge punctuation from each token and drops empty ones.
+func nameWords(tokens []string) []string {
+	words := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		if word := trimToken(token); word != "" {
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+// trimToken removes the punctuation that wraps a word inside a sentence.
+func trimToken(token string) string {
+	return strings.Trim(token, "[](){}.,;:!?\"'")
+}
+
+// isNameBoundary reports whether a token ends a name (a list separator or a
+// label colon), so expansion must not continue past it.
+func isNameBoundary(token string) bool {
+	return strings.ContainsAny(token, ",;:")
+}
+
+// isNameWord reports whether a token reads as part of a proper name: a
+// capitalized word or an ampersand, not a bracketed label or separator.
+func isNameWord(token string) bool {
+	if strings.ContainsAny(token, ",;:[](){}") {
+		return false
+	}
+	word := trimToken(token)
+	if word == "&" {
+		return true
+	}
+	runes := []rune(word)
+	return len(runes) > 0 && unicode.IsUpper(runes[0])
+}
+
+func isQuestionWord(token string) bool {
+	_, ok := questionWords[strings.ToLower(trimToken(token))]
+	return ok
 }
