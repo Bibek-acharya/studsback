@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"studsphere/backend/internal/shared/config"
 )
 
 // OpenAIProvider implements the OpenAI-compatible chat completions API.
@@ -46,6 +48,14 @@ type openAIStreamChunk struct {
 	} `json:"error,omitempty"`
 }
 
+// llmTemperature is the configured LLM_TEMPERATURE, or 0.1 when unset.
+func llmTemperature() float64 {
+	if config.AppConfig != nil && config.AppConfig.LLMTemperature > 0 {
+		return config.AppConfig.LLMTemperature
+	}
+	return 0.1
+}
+
 func (p *OpenAIProvider) StreamChat(ctx context.Context, messages []Message, onToken func(string)) (string, error) {
 	return p.streamChat(ctx, p.model, messages, onToken)
 }
@@ -69,7 +79,7 @@ func (p *OpenAIProvider) streamChat(ctx context.Context, model string, messages 
 	}
 
 	// ponytail: json_object requires a model that supports response_format — drop the field if switching to one that 400s on it
-	body, err := json.Marshal(openAIStreamRequest{Model: model, Messages: messages, Stream: true, Temperature: 0.1, MaxTokens: 1024, ResponseFormat: &openAIResponseFormat{Type: "json_object"}})
+	body, err := json.Marshal(openAIStreamRequest{Model: model, Messages: messages, Stream: true, Temperature: llmTemperature(), MaxTokens: 1024, ResponseFormat: &openAIResponseFormat{Type: "json_object"}})
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request: %w", err)
 	}

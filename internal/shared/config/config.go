@@ -56,6 +56,9 @@ type Config struct {
 	LLMEnabled bool
 	LLMBaseURL string
 	LLMModel   string
+	// LLMTemperature overrides the 0.1 default; 0 means unset. Some providers
+	// (SubQ) only accept 1.
+	LLMTemperature float64
 	// LLMRouterModel is the small model for planning and translation calls;
 	// it defaults to LLMModel.
 	LLMRouterModel   string
@@ -228,6 +231,7 @@ func Load() {
 		LLMEnabled:       getEnv("LLM_ENABLED", "false") == "true",
 		LLMBaseURL:       getEnv("LLM_BASE_URL", "https://openrouter.ai/api/v1"),
 		LLMModel:         llmModel,
+		LLMTemperature:   getEnvFloat("LLM_TEMPERATURE", 0),
 		LLMRouterModel:   getEnv("LLM_ROUTER_MODEL", llmModel),
 		LLMAPIKey:        getAPIKey(),
 		LLMMaxConcurrent: getEnvInt("LLM_MAX_CONCURRENT_REQUESTS", 4),
@@ -313,6 +317,15 @@ func (c *Config) EsewaStatusAPIURL() string {
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
+	}
+	return defaultValue
+}
+
+func getEnvFloat(key string, defaultValue float64) float64 {
+	if value := os.Getenv(key); value != "" {
+		if f, err := strconv.ParseFloat(value, 64); err == nil {
+			return f
+		}
 	}
 	return defaultValue
 }
