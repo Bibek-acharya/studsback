@@ -259,6 +259,21 @@ func (s *Service) GetForumPosts(category, communityID, tag string, currentUserID
 		}
 	}
 
+	s.attachPollState(posts, currentUserID)
+
+	s.setCommunityMemberStatus(posts, currentUserID)
+
+	var responses []PostResponse
+	for _, p := range posts {
+		responses = append(responses, mapPostToResponse(p))
+	}
+
+	return responses, hasMore, nil
+}
+
+// attachPollState fills each poll post's per-option tallies, the vote total and
+// (when userID is a signed-in user) which option that user chose.
+func (s *Service) attachPollState(posts []ForumPost, currentUserID uint) {
 	pollPostIDs := []uint{}
 	for _, p := range posts {
 		if p.IsPoll {
@@ -303,15 +318,6 @@ func (s *Service) GetForumPosts(category, communityID, tag string, currentUserID
 			}
 		}
 	}
-
-	s.setCommunityMemberStatus(posts, currentUserID)
-
-	var responses []PostResponse
-	for _, p := range posts {
-		responses = append(responses, mapPostToResponse(p))
-	}
-
-	return responses, hasMore, nil
 }
 
 // GetForumPostByID returns one post with the caller's vote/save/poll state so

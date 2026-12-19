@@ -116,3 +116,22 @@ func TestFeedFiltersByExactTag(t *testing.T) {
 		t.Fatalf("no tag filter -> %v, want everything", r)
 	}
 }
+
+func TestMyPostsCarryPollResultsAndMyVote(t *testing.T) {
+	e := newMeEnv(t)
+	p := ForumPost{UserID: 1, CommunityID: e.general.ID, Category: "General", Title: "Which stream?", Content: "c", IsPoll: true, PollOptions: `["Science","Mgmt"]`}
+	e.db.Create(&p)
+	e.db.Create(&ForumPollVote{PostID: p.ID, UserID: 1, OptionIdx: 1})
+	e.db.Create(&ForumPollVote{PostID: p.ID, UserID: 2, OptionIdx: 1})
+	e.db.Create(&ForumPollVote{PostID: p.ID, UserID: 3, OptionIdx: 0})
+	_, data := e.student("GET", "/me/posts", nil)
+	posts := data["posts"].([]any)
+	got := posts[0].(map[string]any)
+	if got["total_votes"] != float64(3) || got["voted_option"] != float64(1) {
+		t.Fatalf("poll state = total %v voted %v, want 3 and 1", got["total_votes"], got["voted_option"])
+	}
+	results := got["poll_results"].(map[string]any)
+	if results["1"] != float64(2) || results["0"] != float64(1) {
+		t.Fatalf("poll_results = %v", results)
+	}
+}

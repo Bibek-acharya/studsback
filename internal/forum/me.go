@@ -346,6 +346,7 @@ func (s *Service) MyPosts(userID uint, q, sort, communityID string, page int) ([
 	for _, sv := range saves {
 		saved[sv.PostID] = true
 	}
+	s.attachPollState(posts, userID)
 	out := make([]PostResponse, 0, len(posts))
 	for _, p := range posts {
 		p.IsLiked, p.IsSaved = liked[p.ID], saved[p.ID]
