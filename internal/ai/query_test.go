@@ -92,6 +92,20 @@ func TestResolveFollowUpUsesPreviousCollege(t *testing.T) {
 	}
 }
 
+// "there" is a stopword, so a course-named follow-up must resolve even though
+// no anaphor survives in the plan.
+func TestResolveFollowUpUsesPreviousCollegeWhenCourseNamed(t *testing.T) {
+	history := []Message{
+		{Role: "user", Content: "KIST"},
+		{Role: "assistant", Content: "KIST College & SS ... offers BIT ..."},
+	}
+	plan := ruleBasedPlan("What is the fee for BIT there?")
+	got := resolveFollowUp(plan, history)
+	if got.College != "KIST College & SS" {
+		t.Fatalf("College = %q, want KIST College & SS", got.College)
+	}
+}
+
 func TestResolveFollowUpUsesPreviousCourse(t *testing.T) {
 	history := []Message{{Role: "assistant", Content: "We found BIT and BCA programs."}}
 	plan := queryPlan{Terms: []string{"fee"}}

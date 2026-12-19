@@ -260,10 +260,12 @@ var anaphoraTerms = map[string]struct{}{
 	"tesko": {}, "tyahi": {}, "tyasko": {}, "yo": {},
 }
 
-// isFollowUpPlan reports whether a plan needs the previous turn's entities:
-// the message named none, or it carries an anaphor.
+// isFollowUpPlan reports whether a plan may need the previous turn's
+// entities: it names no college or city (nothing at all, or only a course -
+// "What is the fee for BIT there?" - which is usually anchored to the
+// previous answer), or it carries an anaphor that survived normalization.
 func isFollowUpPlan(plan queryPlan) bool {
-	if plan.College == "" && plan.Course == "" && plan.Location == "" {
+	if plan.College == "" && plan.Location == "" {
 		return true
 	}
 	for _, term := range plan.Terms {
