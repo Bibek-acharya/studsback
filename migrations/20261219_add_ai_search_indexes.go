@@ -33,18 +33,39 @@ var aiEmbeddedTables = []string{
 	"blogs", "site_pages", "institution_users", "universities", "institution_entrances",
 }
 
-// aiKeywordColumns are the columns internal/ai keyword-searches with a leading-
-// wildcard LIKE, which only a trigram index can serve.
-var aiKeywordColumns = []struct{ table, column string }{
-	{"colleges", "name"},
-	{"courses", "title"},
-	{"scholarships", "title"},
-	{"exams", "title"},
-	{"site_pages", "title"},
-	{"news", "title"},
-	{"events", "title"},
-	{"institution_entrances", "title"},
-	{"blogs", "title"},
+// aiKeywordIndexes are the columns internal/ai keyword-searches with a leading-
+// wildcard LIKE, paired with the EXACT expression the query filters on.
+//
+// The expression has to match, not just the column: keywordSearch writes
+// `LOWER(COALESCE(col,”)) LIKE LOWER(?)`, and Postgres only uses an expression
+// index when it can match the predicate's expression tree. An index on the bare
+// column would never be chosen. site_pages is the one table whose query does not
+// coalesce (`LOWER(title)`, `LOWER(content)`), so its entries say exactly that.
+var aiKeywordIndexes = []struct{ table, column, expression string }{
+	{"colleges", "name", "lower(coalesce(name,''))"},
+	{"colleges", "description", "lower(coalesce(description,''))"},
+	{"colleges", "location", "lower(coalesce(location,''))"},
+	{"courses", "title", "lower(coalesce(title,''))"},
+	{"courses", "description", "lower(coalesce(description,''))"},
+	{"courses", "field", "lower(coalesce(field,''))"},
+	{"scholarships", "title", "lower(coalesce(title,''))"},
+	{"scholarships", "description", "lower(coalesce(description,''))"},
+	{"scholarships", "provider", "lower(coalesce(provider,''))"},
+	{"exams", "title", "lower(coalesce(title,''))"},
+	{"exams", "description", "lower(coalesce(description,''))"},
+	{"site_pages", "title", "lower(title)"},
+	{"site_pages", "content", "lower(content)"},
+	{"news", "title", "lower(coalesce(title,''))"},
+	{"news", "excerpt", "lower(coalesce(excerpt,''))"},
+	{"news", "content", "lower(coalesce(content,''))"},
+	{"events", "title", "lower(coalesce(title,''))"},
+	{"events", "description", "lower(coalesce(description,''))"},
+	{"institution_entrances", "title", "lower(coalesce(title,''))"},
+	{"institution_entrances", "description", "lower(coalesce(description,''))"},
+	{"institution_entrances", "program", "lower(coalesce(program,''))"},
+	{"blogs", "title", "lower(coalesce(title,''))"},
+	{"blogs", "excerpt", "lower(coalesce(excerpt,''))"},
+	{"blogs", "content", "lower(coalesce(content,''))"},
 }
 
 // AddAISearchIndexes installs the pgvector HNSW and pg_trgm GIN indexes used by
@@ -83,10 +104,10 @@ func AddAISearchIndexes(db *gorm.DB) error {
 			table, table))
 	}
 
-	for _, c := range aiKeywordColumns {
-		exec("trigram index on "+c.table+"."+c.column, fmt.Sprintf(
+	for _, ix := range aiKeywordIndexes {
+		exec("trigram index on "+ix.table+"."+ix.column, fmt.Sprintf(
 			"CREATE INDEX IF NOT EXISTS idx_%s_%s_trgm ON %s USING gin (%s gin_trgm_ops)",
-			c.table, c.column, c.table, c.column))
+			ix.table, ix.column, ix.table, ix.expression))
 	}
 
 	return nil

@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"studsphere/backend/internal/shared/config"
@@ -77,5 +78,17 @@ func TestAddAISearchIndexesIsIdempotent(t *testing.T) {
 	db.Raw(`SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_colleges_embedding_hnsw'`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("expected the HNSW index once, got %d", n)
+	}
+
+	// The trigram index must exist once after two runs AND be on the expression
+	// the query filters on: an index on the bare column would be dead weight.
+	db.Raw(`SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_colleges_name_trgm'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("expected the trigram index once, got %d", n)
+	}
+	var def string
+	db.Raw(`SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_colleges_name_trgm'`).Scan(&def)
+	if !strings.Contains(def, "lower(COALESCE") {
+		t.Fatalf("idx_colleges_name_trgm does not index lower(coalesce(...)): %s", def)
 	}
 }
