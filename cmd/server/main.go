@@ -248,6 +248,7 @@ func main() {
 
 	embedding.RegisterGORMCallbacks(db)
 	embedding.StartWorker()
+	embedding.StartSweeper()
 
 	logger.Info("Running database migrations...")
 	// Before the migrator, and not after it: AutoMigrate refuses an index it did
