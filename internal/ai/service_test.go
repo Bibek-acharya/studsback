@@ -18,9 +18,11 @@ import (
 type fakeProvider struct {
 	block bool
 	reply string
+	calls int
 }
 
 func (p *fakeProvider) StreamChat(ctx context.Context, msgs []Message, onToken func(string)) (string, error) {
+	p.calls++
 	if p.block {
 		<-ctx.Done()
 		return "", ctx.Err()
@@ -120,6 +122,50 @@ func TestChatReplacesStreamedTextWhenValidationRejectsIt(t *testing.T) {
 	done := strings.Index(out, `"done"`)
 	if done == -1 || replace > done {
 		t.Fatalf("want replace before done, got %q", out)
+	}
+}
+
+func TestChatAnswersGeneralEducationQuestionWithoutContext(t *testing.T) {
+	// BBA vs BBS matches no database row, so the answer must come from the
+	// model's general knowledge with the official-notice line, not the
+	// database fallback.
+	p := &fakeProvider{reply: "BBA leans management; BBS is broader business study. Check the official notice or the college's page for exact dates and fees."}
+	s := newFakeService(p)
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "What is the difference between BBA and BBS?"})
+	out := buf.String()
+	if p.calls == 0 {
+		t.Fatalf("general education question should reach the provider, got %q", out)
+	}
+	if !strings.Contains(out, "Check the official notice") {
+		t.Fatalf("want the official-notice line in the answer, got %q", out)
+	}
+	if strings.Contains(out, "don't see that in our database") || strings.Contains(out, "couldn't find") {
+		t.Fatalf("general question must not get a database fallback, got %q", out)
+	}
+}
+
+func TestChatGivesScopeReplyForOffTopicQuestion(t *testing.T) {
+	// Off-topic questions get a fixed reply explaining what SphereAI covers,
+	// without spending an LLM call.
+	p := &fakeProvider{reply: "never used"}
+	s := newFakeService(p)
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "Who won the last football world cup?"})
+	out := buf.String()
+	if p.calls != 0 {
+		t.Fatalf("off-topic question must not call the provider, calls = %d", p.calls)
+	}
+	if !strings.Contains(out, "I help with colleges, courses, exams and scholarships in Nepal.") {
+		t.Fatalf("want the scope reply, got %q", out)
 	}
 }
 
