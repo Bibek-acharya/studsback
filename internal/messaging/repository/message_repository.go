@@ -38,10 +38,15 @@ func (r *messageRepo) GetByID(id uint) (*domain.Message, error) {
 
 func (r *messageRepo) GetByConversationID(conversationID uint, limit, offset int) ([]domain.Message, error) {
 	var messages []domain.Message
+	// Newest first so the first page is the latest messages and offset pages back
+	// in time; the page is then flipped so the chat reads oldest to newest.
 	err := r.db.Where("conversation_id = ?", conversationID).
-		Order("created_at ASC").
+		Order("created_at DESC, id DESC").
 		Limit(limit).Offset(offset).
 		Find(&messages).Error
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
+	}
 	return messages, err
 }
 
