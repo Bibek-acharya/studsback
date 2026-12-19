@@ -27,6 +27,9 @@ type ResourceFilters struct {
 	// UploaderID restricts to one uploader's rows. The student's "my uploads"
 	// list sets it; nothing public does.
 	UploaderID uint
+	// SavedBy restricts to resources this user has bookmarked. The student's
+	// "saved" list sets it from the session.
+	SavedBy uint
 	// ApprovalStatus restricts the moderation queue to one status. Set ONLY by the
 	// admin queue.
 	//
@@ -43,10 +46,18 @@ type ResourceFilters struct {
 	PublishedOnly bool
 }
 
+// SavedBookmarkType is the bookmarks.item_type study resources are saved under
+// (the frontend's RESOURCE_BOOKMARK_TYPE).
+const SavedBookmarkType = "study-resource"
+
 func (r *Repository) buildQuery(filters ResourceFilters) *gorm.DB {
 	q := r.db.Model(&StudyResource{})
 	if filters.UploaderID > 0 {
 		q = q.Where("uploaded_by = ?", filters.UploaderID)
+	}
+	if filters.SavedBy > 0 {
+		q = q.Where("id IN (?)", r.db.Table("bookmarks").Select("item_id").
+			Where("user_id = ? AND item_type = ?", filters.SavedBy, SavedBookmarkType))
 	}
 	if filters.PublishedOnly {
 		q = q.Where("is_published = ?", true)

@@ -68,6 +68,8 @@ func TestStudyResourceRouteSurfaceIsExactlyThis(t *testing.T) {
 		// action and arrives pending, unpublished and unpaid.
 		"POST /api/v1/study-resources",
 		"GET /api/v1/study-resources/mine",
+		// The student's own bookmarked resources, from the session user only.
+		"GET /api/v1/study-resources/saved",
 		// The uploader correcting a submission still in review.
 		"PUT /api/v1/study-resources/:id/mine",
 		// Public metadata browsing. No bytes, no drafts.

@@ -294,6 +294,34 @@ func (h *Handler) MyUploads(c *gin.Context) {
 	})
 }
 
+// SavedResources is GET /api/v1/study-resources/saved — the signed-in student's
+// bookmarked resources, published only, optionally narrowed to one type.
+//
+// The bookmark rows hold only an id and a type, so the dashboard's Saved tab
+// needs the resources themselves; this returns them in the list shape.
+func (h *Handler) SavedResources(c *gin.Context) {
+	userID, ok := httpx.CurrentUserID(c)
+	if !ok {
+		response.Error(c, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
+	// SavedBy comes from the session, never from a query parameter.
+	resources, total, err := h.service.GetResources(ResourceFilters{
+		SavedBy: userID, Type: c.Query("type"), PublishedOnly: true,
+		Facets: FacetFilters{Sort: "newest"},
+	}, page, limit)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Failed to fetch saved resources")
+		return
+	}
+	page, limit = normalizePageLimit(page, limit)
+	response.Success(c, http.StatusOK, "Saved resources", gin.H{
+		"page": page, "limit": limit, "total": total, "study_resources": resources,
+	})
+}
+
 // PendingReviewQueue is GET /api/v1/admin/study-resources/pending — the §5.3
 // moderation queue.
 //
