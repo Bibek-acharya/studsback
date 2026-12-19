@@ -41,8 +41,8 @@ import (
 	"studsphere/backend/internal/mocktests"
 	"studsphere/backend/internal/notification"
 	"studsphere/backend/internal/pressmedia"
-	"studsphere/backend/internal/ratings"
 	"studsphere/backend/internal/projectshiksha"
+	"studsphere/backend/internal/ratings"
 	"studsphere/backend/internal/review"
 	"studsphere/backend/internal/scholarship"
 	"studsphere/backend/internal/scholarshipprovider"
@@ -525,6 +525,12 @@ func main() {
 		// keeps going, so this never takes the server down.
 		if err := migrations.AddAISearchIndexes(db); err != nil {
 			logger.Warn("Failed to add AI search indexes", "error", err)
+		}
+		// Data cleanup: duplicate courses, fee strings and empty affiliations.
+		// Idempotent, and Warn-not-Fatal like the other data migrations: a bad
+		// row should not take the server down.
+		if err := migrations.CleanupCourseDuplicates(db); err != nil {
+			logger.Warn("Failed to clean up duplicate courses", "error", err)
 		}
 		// Cleanup dangling sub-users with provider_id = 0 from previous bug
 		if err := db.Exec("DELETE FROM provider_access_users WHERE provider_id = 0").Error; err != nil {
