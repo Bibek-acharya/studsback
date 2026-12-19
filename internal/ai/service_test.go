@@ -567,3 +567,34 @@ func TestKeywordSearchKeepsSameDegreeAtDifferentUniversities(t *testing.T) {
 		}
 	}
 }
+
+// "kist college": 44 institutions have "college" in the name, but only the one
+// matching both words is what was asked for. It must rank first, not be lost
+// behind whichever "college" rows have the longest description.
+func TestKeywordSearchRanksRowsMatchingMoreTermsFirst(t *testing.T) {
+	s := newFakeService(&fakeProvider{})
+	s.db = seededDB(t)
+	if err := s.db.Exec(`CREATE TABLE institution_users (id integer primary key, institution_name text, about text, deleted_at datetime)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 9; i++ {
+		if err := s.db.Exec(`INSERT INTO institution_users (id, institution_name, about) VALUES (?, ?, ?)`,
+			i, fmt.Sprintf("Other College %d", i), strings.Repeat("long description ", 50)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.db.Exec(`INSERT INTO institution_users (id, institution_name, about) VALUES (42, 'KIST College &SS', 'Short.')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var first *contextResult
+	for _, it := range s.keywordSearch(context.Background(), []string{"kist", "college"}) {
+		if it.Type == "college" {
+			it := it
+			first = &it
+			break
+		}
+	}
+	if first == nil || first.ID != 42 {
+		t.Fatalf("first college = %+v, want KIST College (id 42)", first)
+	}
+}

@@ -664,16 +664,17 @@ func (s *Service) keywordSearch(ctx context.Context, terms []string) []contextRe
 		if tq.extra != "" {
 			where = tq.extra + " AND (" + where + ")"
 		}
-		// Rows whose title (the first column) matches come before rows that only
-		// mention a term in their text, then the one with the most text (the second
-		// column is each table's description), so duplicates resolve to the fullest
-		// record; without this LIMIT 5 picks arbitrary rows.
-		titleConds := make([]string, 0, len(terms))
+		// Rank by how many of the search words the title (first column) contains, so
+		// "kist college" puts KIST College ahead of the 44 other colleges; then
+		// by the most text (the second column is each table's description), so
+		// same-named records resolve to the fullest one. Without ordering, LIMIT
+		// picks arbitrary rows.
+		rank := make([]string, 0, len(terms))
 		for _, term := range terms {
-			titleConds = append(titleConds, tq.columns[0]+" LIKE LOWER(?)")
+			rank = append(rank, "(CASE WHEN "+tq.columns[0]+" LIKE LOWER(?) THEN 1 ELSE 0 END)")
 			args = append(args, "%"+term+"%")
 		}
-		sql := tq.selectSQL + where + " ORDER BY CASE WHEN " + strings.Join(titleConds, " OR ") + " THEN 0 ELSE 1 END, LENGTH(" + tq.columns[1] + ") DESC, id LIMIT 8"
+		sql := tq.selectSQL + where + " ORDER BY " + strings.Join(rank, " + ") + " DESC, LENGTH(" + tq.columns[1] + ") DESC, id LIMIT 8"
 
 		wg.Add(1)
 		go func() {
