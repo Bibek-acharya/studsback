@@ -82,6 +82,47 @@ func TestChatRespectsRequestBudget(t *testing.T) {
 	}
 }
 
+func TestChatStreamsStatusThenTokens(t *testing.T) {
+	// newFakeService is the constructor added with Task 1's fakeProvider.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College]","sources":["College: KIST College"]}`})
+	// The brief's snippet stops at the constructor: with no DB retrieval panics
+	// and with no config the request has no timeouts, so seed both to reach the
+	// provider.
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST"})
+	out := buf.String()
+	status := strings.Index(out, `"status"`)
+	token := strings.Index(out, `"token"`)
+	if status == -1 || token == -1 || status > token {
+		t.Fatalf("want status before tokens, got %q", out)
+	}
+}
+
+func TestChatReplacesStreamedTextWhenValidationRejectsIt(t *testing.T) {
+	// The provider streams the raw JSON; validation turns it into the answer,
+	// so the client needs a replace event to swap the bubble text.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College]","sources":["College: KIST College"]}`})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST"})
+	out := buf.String()
+	if !strings.Contains(out, `"replace":"KIST offers BIT [College: KIST College]"`) {
+		t.Fatalf("want a replace event with the validated answer, got %q", out)
+	}
+	replace := strings.Index(out, `"replace"`)
+	done := strings.Index(out, `"done"`)
+	if done == -1 || replace > done {
+		t.Fatalf("want replace before done, got %q", out)
+	}
+}
+
 func TestCapContextItemsDedupesAndCaps(t *testing.T) {
 	items := []contextResult{
 		{Type: "college", Title: "KIST College"},

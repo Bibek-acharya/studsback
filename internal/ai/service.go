@@ -169,7 +169,9 @@ func (t chatTimings) log(result string) {
 // over the platform's content (colleges, scholarships, courses, etc.) and
 // forwards the assembled system prompt + history to an OpenAI-compatible
 // /chat/completions endpoint. The writer receives SSE-formatted events:
+//   - data: {"status":"..."}\n\n before retrieval
 //   - data: {"token":"..."}\n\n for each streamed chunk
+//   - data: {"replace":"..."}\n\n when validation changed the streamed text
 //   - data: {"done":true}\n\n when finished
 //   - data: {"error":"..."}\n\n on failure
 //
@@ -209,6 +211,8 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 		return nil
 	}
 
+	s.writeEvent(stream, map[string]string{"status": "Searching colleges and courses…"})
+
 	retrievalStart := time.Now()
 	plan := s.planQuery(ctx, req.Message, s.planningHistory(sessionID, req.History))
 	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
@@ -231,8 +235,13 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	systemMsg := s.buildSystemPrompt(contextStr)
 	messages := s.assembleMessages(req, systemMsg)
 
-	// Buffer provider output until it passes validation.
-	onToken := func(string) {}
+	// Stream provider output as it arrives and remember what was sent, so the
+	// validated answer can replace it if validation changed it.
+	var streamed strings.Builder
+	onToken := func(tok string) {
+		streamed.WriteString(tok)
+		s.writeSSE(stream, tok)
+	}
 
 	if err := s.acquireLLMSlot(ctx); err != nil {
 		return err
@@ -242,11 +251,7 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	reply, err := s.provider.StreamChat(ctx, messages, onToken)
 	timings.LLM = time.Since(llmStart)
 	if err != nil {
-		errPayload, _ := json.Marshal(map[string]string{"error": err.Error()})
-		fmt.Fprintf(stream, "data: %s\n\n", errPayload)
-		if flusher, ok := stream.(http.Flusher); ok {
-			flusher.Flush()
-		}
+		s.writeEvent(stream, map[string]string{"error": err.Error()})
 		return err
 	}
 
@@ -254,7 +259,9 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	validated := s.validateResponse(reply, contextItems)
 	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
-	s.writeSSE(stream, validated)
+	if validated != streamed.String() && validated != "" {
+		s.writeEvent(stream, map[string]string{"replace": validated})
+	}
 
 	// Store validated version in session (for conversation context)
 	if validated != "" {
@@ -304,20 +311,21 @@ func (s *Service) rememberContext(sessionID string, items []contextResult) {
 	s.sessionsMu.Unlock()
 }
 
-func (s *Service) writeSSE(stream io.Writer, token string) {
-	payload, _ := json.Marshal(map[string]string{"token": token})
+// writeEvent marshals event as one SSE data line and flushes the stream.
+func (s *Service) writeEvent(stream io.Writer, event any) {
+	payload, _ := json.Marshal(event)
 	fmt.Fprintf(stream, "data: %s\n\n", payload)
 	if flusher, ok := stream.(http.Flusher); ok {
 		flusher.Flush()
 	}
 }
 
+func (s *Service) writeSSE(stream io.Writer, token string) {
+	s.writeEvent(stream, map[string]string{"token": token})
+}
+
 func (s *Service) writeDone(stream io.Writer) {
-	doneEvent, _ := json.Marshal(map[string]bool{"done": true})
-	fmt.Fprintf(stream, "data: %s\n\n", doneEvent)
-	if flusher, ok := stream.(http.Flusher); ok {
-		flusher.Flush()
-	}
+	s.writeEvent(stream, map[string]bool{"done": true})
 }
 
 func deterministicAnswer(message string) (string, bool) {
