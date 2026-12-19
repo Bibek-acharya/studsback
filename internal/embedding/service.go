@@ -2,6 +2,7 @@ package embedding
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,7 +86,14 @@ func IsEnabled() bool {
 }
 
 func GenerateEmbedding(text string) ([]float32, error) {
-	embeddings, err := GenerateEmbeddingsBatch([]string{text})
+	return GenerateEmbeddingWithContext(context.Background(), text)
+}
+
+// GenerateEmbeddingWithContext is GenerateEmbedding bounded by ctx, for
+// callers with a request budget (AI retrieval) that must not wait out the
+// embedding client's own timeout.
+func GenerateEmbeddingWithContext(ctx context.Context, text string) ([]float32, error) {
+	embeddings, err := generateEmbeddings(ctx, []string{text})
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +104,10 @@ func GenerateEmbedding(text string) ([]float32, error) {
 }
 
 func GenerateEmbeddingsBatch(texts []string) ([][]float32, error) {
+	return generateEmbeddings(context.Background(), texts)
+}
+
+func generateEmbeddings(ctx context.Context, texts []string) ([][]float32, error) {
 	if !IsEnabled() {
 		return nil, errors.New("embedding service is not configured")
 	}
@@ -124,7 +136,7 @@ func GenerateEmbeddingsBatch(texts []string) ([][]float32, error) {
 	}
 
 	url := strings.TrimRight(config.AppConfig.EmbeddingBaseURL, "/") + "/embeddings"
-	req, err := http.NewRequest("POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

@@ -250,18 +250,22 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	s.writeEvent(stream, map[string]string{"status": "Searching colleges and courses…"})
 
 	retrievalStart := time.Now()
+	// The retrieval sub-budget covers the whole retrieval phase: translation,
+	// planning and the searches themselves. A slow step cannot spend the
+	// budget of the ones after it.
+	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
 	// Retrieval searches English terms; the reply prompt keeps the original
 	// message so the answer comes back in the student's language.
-	retrievalMessage := s.translateForRetrieval(ctx, req.Message, detectLanguage(req.Message))
-	plan := s.planQuery(ctx, retrievalMessage, s.planningHistory(sessionID, req.History))
+	retrievalMessage := s.translateForRetrieval(rctx, req.Message, detectLanguage(req.Message))
+	plan := s.planQuery(rctx, retrievalMessage, s.planningHistory(sessionID, req.History))
 	cacheKey := answerCacheKey(req.Message, plan)
 	if answer, ok := s.cache.Get(cacheKey); ok {
+		rcancel()
 		s.writeSSE(stream, answer)
 		s.writeDone(stream)
 		log.Printf("ai: answer cache hit for query: %q", plan.searchText())
 		return nil
 	}
-	rctx, rcancel := context.WithTimeout(ctx, config.AppConfig.AIRetrievalTimeout)
 	contextItems := s.retrieveContext(rctx, plan)
 	rcancel()
 	s.rememberContext(sessionID, contextItems)
