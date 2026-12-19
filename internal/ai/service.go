@@ -322,14 +322,15 @@ func (s *Service) Chat(parent context.Context, stream io.Writer, req ChatRequest
 	validateStart := time.Now()
 	validated := reply
 	var sources []sourceLink
+	cacheable := false
 	if !general {
-		validated, sources = s.validateResponse(reply, contextItems)
+		validated, sources, cacheable = s.validateResponse(reply, contextItems)
 	}
 	timings.Validate = time.Since(validateStart)
 	log.Printf("ai: response validated, original length: %d, validated length: %d", len(reply), len(validated))
-	// Only a real database-backed answer is worth replaying: general answers
-	// come from model knowledge, and a validation fallback is not an answer.
-	if !general && validated != "" && validated != databaseFallbackAnswer {
+	// Only an answer whose citations validated against the retrieved context
+	// is worth replaying; general answers and unvalidated raw replies are not.
+	if cacheable {
 		s.cache.Set(cacheKey, validated)
 	}
 	if validated != streamed.String() && validated != "" {
@@ -658,8 +659,10 @@ const databaseFallbackAnswer = "I don't see that in our database. Try rephrasing
 // validateResponse parses the LLM's JSON response, validates cited sources
 // against the retrieved context items, and strips invalid citations. It also
 // returns a link for each validated source that has an in-app page, in
-// citation order.
-func (s *Service) validateResponse(raw string, contextItems []contextResult) (string, []sourceLink) {
+// citation order. The final bool is true only when the answer was parsed and
+// at least one citation matched the retrieved context, so callers can tell a
+// validated answer from a raw or fallback one.
+func (s *Service) validateResponse(raw string, contextItems []contextResult) (string, []sourceLink, bool) {
 	// Try to parse as JSON, tolerating markdown fences or surrounding prose.
 	var resp structuredResponse
 	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &resp); err != nil {
@@ -667,9 +670,9 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) (st
 		// without valid JSON. Show the answer instead of the database fallback.
 		log.Printf("ai: failed to parse structured response: %v — showing raw reply", err)
 		if trimmed := strings.TrimSpace(raw); trimmed != "" {
-			return trimmed, nil
+			return trimmed, nil, false
 		}
-		return databaseFallbackAnswer, nil
+		return databaseFallbackAnswer, nil, false
 	}
 
 	// sourceItem resolves a model citation to the context item it names;
@@ -705,7 +708,7 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) (st
 
 	// Knowledge answers must cite at least one retrieved source.
 	if len(valid) == 0 {
-		return databaseFallbackAnswer, nil
+		return databaseFallbackAnswer, nil, false
 	}
 
 	// Strip invalid citations from answer text
@@ -721,10 +724,10 @@ func (s *Service) validateResponse(raw string, contextItems []contextResult) (st
 	// Clean up extra whitespace
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		return databaseFallbackAnswer, nil
+		return databaseFallbackAnswer, nil, false
 	}
 
-	return answer, links
+	return answer, links, true
 }
 
 // extractJSONObject strips markdown fences / surrounding prose and returns the

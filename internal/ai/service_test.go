@@ -213,16 +213,19 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("valid json keeps cited answer", func(t *testing.T) {
 		raw := `{"answer": "KU offers BE [College: Kathmandu University].", "sources": ["College: Kathmandu University"]}`
-		got, _ := s.validateResponse(raw, ctx)
+		got, _, ok := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "KU offers BE") {
 			t.Fatalf("got %q", got)
+		}
+		if !ok {
+			t.Fatal("a parsed answer with a valid citation must report as validated")
 		}
 	})
 
 	t.Run("cited source returns its page link", func(t *testing.T) {
 		ctx := []contextResult{{Type: "college", Title: "KIST College", URL: "/find-college/12"}}
 		raw := `{"answer": "KIST offers BIT [College: KIST College].", "sources": ["College: KIST College"]}`
-		_, sources := s.validateResponse(raw, ctx)
+		_, sources, _ := s.validateResponse(raw, ctx)
 		if len(sources) != 1 || sources[0] != (sourceLink{Label: "College: KIST College", URL: "/find-college/12", Type: "college"}) {
 			t.Fatalf("got %#v", sources)
 		}
@@ -230,7 +233,7 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("fenced json is extracted", func(t *testing.T) {
 		raw := "```json\n{\"answer\": \"KU exists [College: Kathmandu University].\", \"sources\": [\"College: Kathmandu University\"]}\n```"
-		got, _ := s.validateResponse(raw, ctx)
+		got, _, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "KU exists") {
 			t.Fatalf("got %q", got)
 		}
@@ -238,19 +241,22 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("plain text reply is shown, not database fallback", func(t *testing.T) {
 		raw := "The best colleges in Nepal include Kathmandu University [College: Kathmandu University]."
-		got, _ := s.validateResponse(raw, ctx)
+		got, _, ok := s.validateResponse(raw, ctx)
 		if strings.Contains(got, "don't see that") {
 			t.Fatalf("parse failure must not return the database fallback, got %q", got)
 		}
 		if got != raw {
 			t.Fatalf("raw reply should be returned verbatim, got %q", got)
 		}
+		if ok {
+			t.Fatal("a parse-failure reply must not report as validated")
+		}
 	})
 
 	t.Run("paraphrased citation with whitespace mismatch is kept", func(t *testing.T) {
 		raw := `{"answer": "Programs include BEc-LL.B [Course: Bachelor of Economics & Bachelor of Law(BEc-LL.B)].", "sources": ["Course: Bachelor of Economics & Bachelor of Law(BEc-LL.B)"]}`
 		ctx := []contextResult{{Type: "course", Title: "Bachelor of Economics & Bachelor of Law (BEc-LL.B)"}}
-		got, _ := s.validateResponse(raw, ctx)
+		got, _, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "Programs include") || strings.Contains(got, "don't see that") {
 			t.Fatalf("whitespace-differing citation must validate, got %q", got)
 		}
@@ -258,14 +264,14 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("unrelated citation is stripped and answer falls back", func(t *testing.T) {
 		raw := `{"answer": "MIT is great [College: MIT].", "sources": ["College: MIT"]}`
-		got, _ := s.validateResponse(raw, ctx)
+		got, _, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "don't see that") {
 			t.Fatalf("unrelated source must trigger fallback, got %q", got)
 		}
 	})
 
 	t.Run("empty reply falls back", func(t *testing.T) {
-		got, _ := s.validateResponse("", ctx)
+		got, _, _ := s.validateResponse("", ctx)
 		if !strings.Contains(got, "don't see that") {
 			t.Fatalf("got %q", got)
 		}

@@ -104,13 +104,32 @@ func TestChatDoesNotCacheValidationFallback(t *testing.T) {
 	p := &fakeProvider{reply: `{"answer":"MIT is great [College: MIT]","sources":["College: MIT"]}`}
 	s := newCachedChatService(t, p)
 
+	// The question names its own entity, so both asks plan the same key and a
+	// wrongly cached fallback would be served on the second one.
 	var buf bytes.Buffer
 	for i := 0; i < 2; i++ {
-		if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST college"}); err != nil {
+		if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST college Kathmandu"}); err != nil {
 			t.Fatalf("Chat %d: %v", i, err)
 		}
 	}
 	if p.calls != 2 {
 		t.Fatalf("provider calls = %d, want 2 (a validation fallback is not a database answer)", p.calls)
+	}
+}
+
+func TestChatDoesNotCacheUnvalidatedParseFailure(t *testing.T) {
+	// A reply that is not valid JSON is shown raw, but it never passed citation
+	// validation, so it must not be replayed to other students from the cache.
+	p := &fakeProvider{reply: "KIST offers BIT."}
+	s := newCachedChatService(t, p)
+
+	var buf bytes.Buffer
+	for i := 0; i < 2; i++ {
+		if err := s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST college Kathmandu"}); err != nil {
+			t.Fatalf("Chat %d: %v", i, err)
+		}
+	}
+	if p.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2 (an unvalidated raw reply is not cached)", p.calls)
 	}
 }
