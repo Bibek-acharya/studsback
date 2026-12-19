@@ -21,101 +21,6 @@ func (h *Handler) GetService() *Service {
 	return h.service
 }
 
-func (h *Handler) GetCalendarEvents(c *gin.Context) {
-	userID, _ := c.Get("user_id")
-	id := userID.(uint)
-
-	events, err := h.service.GetCalendarEvents(id)
-	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "Failed to retrieve calendar events")
-		return
-	}
-
-	response.Success(c, http.StatusOK, "Calendar events retrieved successfully", toCalendarEventResponses(events))
-}
-
-func (h *Handler) GetCalendarEventByID(c *gin.Context) {
-	userID, _ := c.Get("user_id")
-	id := userID.(uint)
-	eventID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid event ID")
-		return
-	}
-
-	event, err := h.service.GetCalendarEventByID(uint(eventID), id)
-	if err != nil {
-		response.Error(c, http.StatusNotFound, "Event not found")
-		return
-	}
-
-	response.Success(c, http.StatusOK, "Event retrieved successfully", toCalendarEventResponse(event))
-}
-
-func (h *Handler) CreateCalendarEvent(c *gin.Context) {
-	userID, _ := c.Get("user_id")
-	id := userID.(uint)
-
-	var req CalendarEventRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	event, err := h.service.CreateCalendarEvent(id, req)
-	if err != nil {
-		response.Error(c, http.StatusInternalServerError, "Failed to create event")
-		return
-	}
-
-	response.Success(c, http.StatusCreated, "Event created successfully", toCalendarEventResponse(event))
-}
-
-func (h *Handler) UpdateCalendarEvent(c *gin.Context) {
-	userID, _ := c.Get("user_id")
-	id := userID.(uint)
-	eventID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid event ID")
-		return
-	}
-
-	var req CalendarEventUpdateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	event, err := h.service.UpdateCalendarEvent(uint(eventID), id, req)
-	if err != nil {
-		response.Error(c, http.StatusNotFound, "Event not found")
-		return
-	}
-
-	response.Success(c, http.StatusOK, "Event updated successfully", toCalendarEventResponse(event))
-}
-
-func (h *Handler) DeleteCalendarEvent(c *gin.Context) {
-	userID, _ := c.Get("user_id")
-	id := userID.(uint)
-	eventID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
-		response.Error(c, http.StatusBadRequest, "Invalid event ID")
-		return
-	}
-
-	if err := h.service.DeleteCalendarEvent(uint(eventID), id); err != nil {
-		if err.Error() == "record not found" {
-			response.Error(c, http.StatusNotFound, "Event not found")
-			return
-		}
-		response.Error(c, http.StatusInternalServerError, "Failed to delete event")
-		return
-	}
-
-	response.Success(c, http.StatusOK, "Event deleted successfully", nil)
-}
-
 func (h *Handler) GetInvites(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	id := userID.(uint)
@@ -349,32 +254,6 @@ func (h *Handler) GetMyApplications(c *gin.Context) {
 			"limit": limit,
 		},
 	})
-}
-
-func toCalendarEventResponse(e *CalendarEvent) CalendarEventResponse {
-	return CalendarEventResponse{
-		ID:          e.ID,
-		CreatedAt:   e.CreatedAt,
-		UpdatedAt:   e.UpdatedAt,
-		UserID:      e.UserID,
-		Title:       e.Title,
-		Description: e.Description,
-		StartDate:   e.StartDate,
-		EndDate:     e.EndDate,
-		Location:    e.Location,
-		Link:        e.Link,
-		Color:       e.Color,
-		Reminder:    e.Reminder,
-		Type:        e.Type,
-	}
-}
-
-func toCalendarEventResponses(events []CalendarEvent) []CalendarEventResponse {
-	responses := make([]CalendarEventResponse, len(events))
-	for i, e := range events {
-		responses[i] = toCalendarEventResponse(&e)
-	}
-	return responses
 }
 
 func toBookmarkResponse(b *Bookmark) BookmarkResponse {

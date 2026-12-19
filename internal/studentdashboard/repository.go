@@ -19,14 +19,6 @@ func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
 }
 
-func (r *Repository) GetCalendarEvents(userID uint) ([]CalendarEvent, error) {
-	var events []CalendarEvent
-	if err := r.db.Where("user_id = ?", userID).Order("start_date asc").Find(&events).Error; err != nil {
-		return nil, err
-	}
-	return events, nil
-}
-
 func (r *Repository) GetCalendarEventByID(eventID uint, userID uint) (*CalendarEvent, error) {
 	var event CalendarEvent
 	if err := r.db.Where("id = ? AND user_id = ?", eventID, userID).First(&event).Error; err != nil {
@@ -277,4 +269,35 @@ func (r *Repository) GetUserAdmissions(userID uint, page, limit int) ([]admissio
 type User struct {
 	FirstName string
 	LastName  string
+}
+
+// ListCalendarEvents returns a student's events that overlap [from, to), oldest first.
+func (r *Repository) ListCalendarEvents(userID uint, from, to time.Time, limit int) ([]CalendarEvent, error) {
+	var events []CalendarEvent
+	err := r.db.Where("user_id = ? AND start_date < ? AND (end_date >= ? OR start_date >= ?)", userID, to, from, from).
+		Order("start_date asc, id asc").Limit(limit).Find(&events).Error
+	return events, err
+}
+
+func (r *Repository) SaveCalendarEvent(event *CalendarEvent) error {
+	return r.db.Save(event).Error
+}
+
+// RemindersNotYetSent are events with a reminder set that has not been sent,
+// that start after `since`.
+func (r *Repository) RemindersNotYetSent(since time.Time) ([]CalendarEvent, error) {
+	var events []CalendarEvent
+	err := r.db.Where("reminder_minutes > 0 AND reminded_at IS NULL AND done = ? AND start_date > ?", false, since).
+		Order("start_date asc").Limit(500).Find(&events).Error
+	return events, err
+}
+
+// ClaimReminder marks a reminder as sent and reports whether this caller won it.
+func (r *Repository) ClaimReminder(id uint, at time.Time) (bool, error) {
+	res := r.db.Model(&CalendarEvent{}).Where("id = ? AND reminded_at IS NULL", id).Update("reminded_at", at)
+	return res.RowsAffected == 1, res.Error
+}
+
+func (r *Repository) ReleaseReminder(id uint) error {
+	return r.db.Model(&CalendarEvent{}).Where("id = ?", id).Update("reminded_at", nil).Error
 }

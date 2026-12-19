@@ -28,6 +28,7 @@ var studentRegistryLinks = []string{
 	"/user/dashboard/admit-card",
 	"/user/dashboard/applications",
 	"/user/dashboard/bookmarks",
+	"/user/dashboard/calendar",
 	"/user/dashboard/coins",
 	"/user/dashboard/faq",
 	"/user/dashboard/referral",

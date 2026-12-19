@@ -10,7 +10,7 @@ func RegisterRoutes(r *gin.Engine, authMW, roleMW gin.HandlerFunc, h *Handler) {
 	v1 := r.Group("/api/v1")
 	{
 		protected := v1.Group("")
-		protected.Use(authMW)
+		protected.Use(authMW, requireStudentAccount)
 		{
 			protected.GET("/calendar/events", h.GetCalendarEvents)
 			protected.GET("/calendar/events/:id", h.GetCalendarEventByID)

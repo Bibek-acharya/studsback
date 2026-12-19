@@ -12,10 +12,11 @@ import (
 type Service struct {
 	repo     *Repository
 	notifier notification.Notifier
+	now      func() time.Time
 }
 
 func NewService(repo *Repository, notifier notification.Notifier) *Service {
-	return &Service{repo: repo, notifier: notifier}
+	return &Service{repo: repo, notifier: notifier, now: time.Now}
 }
 
 func parseTime(s string) (time.Time, error) {
@@ -26,88 +27,6 @@ func parseTime(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, nil
-}
-
-func (s *Service) GetCalendarEvents(userID uint) ([]CalendarEvent, error) {
-	return s.repo.GetCalendarEvents(userID)
-}
-
-func (s *Service) GetCalendarEventByID(eventID, userID uint) (*CalendarEvent, error) {
-	return s.repo.GetCalendarEventByID(eventID, userID)
-}
-
-func (s *Service) CreateCalendarEvent(userID uint, req CalendarEventRequest) (*CalendarEvent, error) {
-	startDate, _ := parseTime(req.StartDate)
-	endDate, _ := parseTime(req.EndDate)
-
-	event := &CalendarEvent{
-		UserID:      userID,
-		Title:       req.Title,
-		Description: req.Description,
-		StartDate:   startDate,
-		EndDate:     endDate,
-		Location:    req.Location,
-		Link:        req.Link,
-		Color:       req.Color,
-		Reminder:    req.Reminder,
-		Type:        req.Type,
-	}
-
-	if err := s.repo.CreateCalendarEvent(event); err != nil {
-		return nil, err
-	}
-
-	return event, nil
-}
-
-func (s *Service) UpdateCalendarEvent(eventID, userID uint, req CalendarEventUpdateRequest) (*CalendarEvent, error) {
-	event, err := s.repo.GetCalendarEventByID(eventID, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	updates := map[string]interface{}{}
-	if req.Title != "" {
-		updates["title"] = req.Title
-	}
-	if req.Description != "" {
-		updates["description"] = req.Description
-	}
-	if req.StartDate != "" {
-		if t, _ := parseTime(req.StartDate); !t.IsZero() {
-			updates["start_date"] = t
-		}
-	}
-	if req.EndDate != "" {
-		if t, _ := parseTime(req.EndDate); !t.IsZero() {
-			updates["end_date"] = t
-		}
-	}
-	if req.Location != "" {
-		updates["location"] = req.Location
-	}
-	if req.Link != "" {
-		updates["link"] = req.Link
-	}
-	if req.Color != "" {
-		updates["color"] = req.Color
-	}
-	if req.Reminder != nil {
-		updates["reminder"] = *req.Reminder
-	}
-	if req.Type != "" {
-		updates["type"] = req.Type
-	}
-
-	if err := s.repo.UpdateCalendarEvent(event, updates); err != nil {
-		return nil, err
-	}
-
-	return event, nil
-}
-
-func (s *Service) DeleteCalendarEvent(eventID, userID uint) error {
-	return s.repo.DeleteCalendarEvent(eventID, userID)
 }
 
 func (s *Service) GetInvites(userID uint, page, limit int) ([]SphereInvite, int64, error) {

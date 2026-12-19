@@ -21,6 +21,13 @@ type CalendarEvent struct {
 	Color       string         `json:"color"`
 	Reminder    bool           `gorm:"default:true" json:"reminder"`
 	Type        string         `gorm:"default:'event'" json:"type"`
+
+	// Added for the redesigned calendar. All have defaults so raw inserts from
+	// other modules (counselling sessions) keep working.
+	AllDay          bool       `gorm:"not null;default:false" json:"all_day"`
+	Done            bool       `gorm:"not null;default:false" json:"done"`
+	ReminderMinutes int        `gorm:"not null;default:0" json:"reminder_minutes"`
+	RemindedAt      *time.Time `json:"-"`
 }
 
 type SphereInvite struct {

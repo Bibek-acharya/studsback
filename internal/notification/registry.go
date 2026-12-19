@@ -42,6 +42,7 @@ const (
 	EventCounsellingBookingDeclined     = "counselling.booking_declined"
 	EventCounsellingBookingCompleted    = "counselling.booking_completed"
 	EventCounsellingRequestChanged      = "counselling.request_changed"
+	EventCalendarReminder               = "calendar.event_reminder"
 	EventCounsellingInvitationReceived  = "counselling.invitation_received"
 	EventCounsellingInvitationCancelled = "counselling.invitation_cancelled"
 	EventCounsellingInvitationResponse  = "counselling.invitation_response"
@@ -190,6 +191,7 @@ var Registry = map[string]EventDef{
 	EventCounsellingBookingCancelled:    ev(EventCounsellingBookingCancelled, "counselling", PriorityCritical, "Counselling Cancelled", "Your counselling session was cancelled.", "/user/dashboard", RecipientExplicit, true, ""),
 	EventCounsellingBookingDeclined:     ev(EventCounsellingBookingDeclined, "counselling", PriorityNormal, "Counselling Request Declined", "We couldn't schedule your counselling session. Open it to see why.", "/user/counselling", RecipientExplicit, true, ""),
 	EventCounsellingBookingCompleted:    ev(EventCounsellingBookingCompleted, "counselling", PriorityNormal, "Counselling Session Completed", "Your counselling session is marked as completed. You can read the notes and rate it.", "/user/counselling", RecipientExplicit, true, ""),
+	EventCalendarReminder:               ev(EventCalendarReminder, "event", PriorityNormal, "Event reminder", "{{.title}} starts in {{.in}}.", "/user/dashboard/calendar", RecipientExplicit, false, ""),
 	EventCounsellingRequestChanged:      ev(EventCounsellingRequestChanged, "counselling", PriorityNormal, "Counselling Request Updated", "A student {{.change}} a counselling session ({{.when}}).", "", RecipientExplicit, false, ""),
 	EventCounsellingInvitationReceived:  ev(EventCounsellingInvitationReceived, "counselling", PriorityNormal, "Counselling Invitation", "A college invited you to a session: {{.title}}.", "/user/counselling", RecipientExplicit, true, ""),
 	EventCounsellingInvitationCancelled: ev(EventCounsellingInvitationCancelled, "counselling", PriorityCritical, "Session Cancelled", "A college cancelled the session {{.title}}.", "/user/counselling", RecipientExplicit, true, ""),

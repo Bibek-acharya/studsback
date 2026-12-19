@@ -1226,6 +1226,12 @@ func main() {
 	// the sweep that would have warned about the lot arrives after the coins are gone,
 	// which makes it worse than useless — so the two run on one clock and one log
 	// line's worth of elapsed time reads as a single story.
+	// Calendar reminders: tells students shortly before an event they asked to be
+	// reminded about. Each reminder is claimed in the database before it is sent,
+	// so it is sent once even if two servers run this loop.
+	stopCalendarReminders := studentDashboardSvc.StartReminderWorker(time.Minute)
+	defer stopCalendarReminders()
+
 	go coins.StartExpiryReminder(
 		expirySweeper,
 		config.AppConfig.CoinsExpirySweepInterval,

@@ -51,43 +51,53 @@ type ChangePasswordRequest struct {
 }
 
 type CalendarEventRequest struct {
-	Title       string `json:"title" binding:"required"`
-	Description string `json:"description"`
-	StartDate   string `json:"start_date" binding:"required"`
-	EndDate     string `json:"end_date"`
-	Location    string `json:"location"`
-	Link        string `json:"link"`
-	Color       string `json:"color"`
-	Reminder    bool   `json:"reminder"`
-	Type        string `json:"type"`
+	Title           string `json:"title"`
+	Description     string `json:"description"`
+	StartDate       string `json:"start_date"`
+	EndDate         string `json:"end_date"`
+	Location        string `json:"location"`
+	Link            string `json:"link"`
+	Color           string `json:"color"`
+	Reminder        bool   `json:"reminder"`
+	ReminderMinutes *int   `json:"reminder_minutes"`
+	Type            string `json:"type"`
+	AllDay          bool   `json:"all_day"`
 }
 
+// CalendarEventUpdateRequest uses pointers throughout so that a field can be
+// cleared as well as changed: absent means keep, "" means empty.
 type CalendarEventUpdateRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	StartDate   string `json:"start_date"`
-	EndDate     string `json:"end_date"`
-	Location    string `json:"location"`
-	Link        string `json:"link"`
-	Color       string `json:"color"`
-	Reminder    *bool  `json:"reminder"`
-	Type        string `json:"type"`
+	Title           *string `json:"title"`
+	Description     *string `json:"description"`
+	StartDate       *string `json:"start_date"`
+	EndDate         *string `json:"end_date"`
+	Location        *string `json:"location"`
+	Link            *string `json:"link"`
+	Color           *string `json:"color"`
+	Reminder        *bool   `json:"reminder"`
+	ReminderMinutes *int    `json:"reminder_minutes"`
+	Type            *string `json:"type"`
+	AllDay          *bool   `json:"all_day"`
+	Done            *bool   `json:"done"`
 }
 
 type CalendarEventResponse struct {
-	ID          uint      `json:"id"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	UserID      uint      `json:"user_id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	StartDate   time.Time `json:"start_date"`
-	EndDate     time.Time `json:"end_date"`
-	Location    string    `json:"location"`
-	Link        string    `json:"link"`
-	Color       string    `json:"color"`
-	Reminder    bool      `json:"reminder"`
-	Type        string    `json:"type"`
+	ID              uint      `json:"id"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	UserID          uint      `json:"user_id"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	StartDate       time.Time `json:"start_date"`
+	EndDate         time.Time `json:"end_date"`
+	Location        string    `json:"location"`
+	Link            string    `json:"link"`
+	Color           string    `json:"color"`
+	Reminder        bool      `json:"reminder"`
+	ReminderMinutes int       `json:"reminder_minutes"`
+	Type            string    `json:"type"`
+	AllDay          bool      `json:"all_day"`
+	Done            bool      `json:"done"`
 }
 
 type BookmarkRequest struct {
