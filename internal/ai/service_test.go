@@ -3,6 +3,7 @@ package ai
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -19,6 +20,9 @@ type fakeProvider struct {
 	block bool
 	reply string
 	calls int
+	// models records the model each request targeted, in order. It stays
+	// empty for requests that ran on the provider's configured default.
+	models []string
 }
 
 func (p *fakeProvider) StreamChat(ctx context.Context, msgs []Message, onToken func(string)) (string, error) {
@@ -29,6 +33,11 @@ func (p *fakeProvider) StreamChat(ctx context.Context, msgs []Message, onToken f
 	}
 	onToken(p.reply)
 	return p.reply, nil
+}
+
+func (p *fakeProvider) StreamChatModel(ctx context.Context, model string, msgs []Message, onToken func(string)) (string, error) {
+	p.models = append(p.models, model)
+	return p.StreamChat(ctx, msgs, onToken)
 }
 
 // newFakeService builds a Service around a fake provider for Chat tests.
@@ -188,6 +197,46 @@ func TestChatGivesScopeReplyForOffTopicQuestion(t *testing.T) {
 	}
 	if !strings.Contains(out, "I help with colleges, courses, exams and scholarships in Nepal.") {
 		t.Fatalf("want the scope reply, got %q", out)
+	}
+}
+
+// The extraction call is routing work, so it must run on the small router
+// model, not the answer model.
+func TestPlanQueryUsesRouterModel(t *testing.T) {
+	prev := config.AppConfig
+	config.AppConfig = &config.Config{LLMModel: "answer-model", LLMRouterModel: "router-model"}
+	t.Cleanup(func() { config.AppConfig = prev })
+
+	p := &fakeProvider{reply: `{"terms":["kist","fees"]}`}
+	s := newFakeService(p)
+	s.planQuery(context.Background(), "fees there?", nil)
+
+	if len(p.models) != 1 || p.models[0] != "router-model" {
+		t.Fatalf("models = %v, want one request on router-model", p.models)
+	}
+}
+
+func TestSystemPromptIsSlim(t *testing.T) {
+	s := &Service{}
+	contextStr := s.buildContext([]contextResult{
+		{Type: "college", Title: "KIST College", URL: "/find-college/12", Content: "KIST offers BIT and BSc CSIT."},
+		{Type: "course", Title: "BSc CSIT", Content: "A four-year computer science course."},
+		{Type: "scholarship", Title: "Merit Scholarship", Content: "Tuition support for top students."},
+	})
+	prompt := s.buildSystemPrompt(contextStr)
+
+	// Every numbered rule survives the slimming.
+	for n := 1; n <= 13; n++ {
+		if !strings.Contains(prompt, fmt.Sprintf("\n%d. ", n)) {
+			t.Errorf("system prompt is missing rule %d", n)
+		}
+	}
+	// One worked example is enough; rule 9 already gives the JSON format.
+	if got := strings.Count(prompt, "- Student:"); got != 1 {
+		t.Errorf("system prompt has %d examples, want 1", got)
+	}
+	if len(prompt) >= 2500 {
+		t.Errorf("system prompt is %d characters for three context items, want under 2,500", len(prompt))
 	}
 }
 

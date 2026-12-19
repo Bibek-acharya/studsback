@@ -47,11 +47,21 @@ type openAIStreamChunk struct {
 }
 
 func (p *OpenAIProvider) StreamChat(ctx context.Context, messages []Message, onToken func(string)) (string, error) {
+	return p.streamChat(ctx, p.model, messages, onToken)
+}
+
+// StreamChatModel runs one request on model instead of the configured default,
+// so routing calls can use a smaller, cheaper model.
+func (p *OpenAIProvider) StreamChatModel(ctx context.Context, model string, messages []Message, onToken func(string)) (string, error) {
+	return p.streamChat(ctx, model, messages, onToken)
+}
+
+func (p *OpenAIProvider) streamChat(ctx context.Context, model string, messages []Message, onToken func(string)) (string, error) {
 	baseURL := strings.TrimRight(p.baseURL, "/")
 	if baseURL == "" {
 		return "", errors.New("LLM_BASE_URL is not set")
 	}
-	if p.model == "" {
+	if model == "" {
 		return "", errors.New("LLM_MODEL is not set")
 	}
 	if p.apiKey == "" {
@@ -59,7 +69,7 @@ func (p *OpenAIProvider) StreamChat(ctx context.Context, messages []Message, onT
 	}
 
 	// ponytail: json_object requires a model that supports response_format — drop the field if switching to one that 400s on it
-	body, err := json.Marshal(openAIStreamRequest{Model: p.model, Messages: messages, Stream: true, Temperature: 0.1, MaxTokens: 1024, ResponseFormat: &openAIResponseFormat{Type: "json_object"}})
+	body, err := json.Marshal(openAIStreamRequest{Model: model, Messages: messages, Stream: true, Temperature: 0.1, MaxTokens: 1024, ResponseFormat: &openAIResponseFormat{Type: "json_object"}})
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request: %w", err)
 	}
@@ -74,7 +84,7 @@ func (p *OpenAIProvider) StreamChat(ctx context.Context, messages []Message, onT
 		req.Header.Set("X-Title", "StudSphere")
 	}
 
-	log.Printf("ai: calling OpenAI-compatible API at %s with model %s", baseURL, p.model)
+	log.Printf("ai: calling OpenAI-compatible API at %s with model %s", baseURL, model)
 	resp, err := (&http.Client{Timeout: 180 * time.Second}).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("LLM API at %s is not responding: %w", baseURL, err)

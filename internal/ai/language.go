@@ -65,9 +65,9 @@ func (s *Service) translateForRetrieval(ctx context.Context, message string, l l
 	if l == langEnglish || s.provider == nil {
 		return message
 	}
-	// LLMModel is the only model configured today. The dedicated routing model
-	// will replace it here once it exists.
-	if config.AppConfig == nil || config.AppConfig.LLMModel == "" {
+	// Translation is routing work, so it runs on the small router model
+	// (LLM_ROUTER_MODEL, defaulting to the answer model).
+	if config.AppConfig.RouterModel() == "" {
 		return message
 	}
 	if err := s.acquireLLMSlot(ctx); err != nil {
@@ -79,7 +79,7 @@ func (s *Service) translateForRetrieval(ctx context.Context, message string, l l
 		{Role: "system", Content: translationPrompt},
 		{Role: "user", Content: message},
 	}
-	reply, err := s.provider.StreamChat(ctx, messages, func(string) {})
+	reply, err := streamOnModel(ctx, s.provider, config.AppConfig.RouterModel(), messages, func(string) {})
 	if err != nil {
 		log.Printf("ai: translation failed, retrieving with the original message: %v", err)
 		return message

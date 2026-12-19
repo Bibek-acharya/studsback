@@ -176,9 +176,9 @@ func (s *Service) planQuery(ctx context.Context, message string, history []Messa
 	if !needsExtraction(plan) || s.provider == nil {
 		return plan
 	}
-	// LLMModel is the only model configured today. The dedicated routing model
-	// will replace it here once it exists.
-	if config.AppConfig == nil || config.AppConfig.LLMModel == "" {
+	// Extraction is routing work, so it runs on the small router model
+	// (LLM_ROUTER_MODEL, defaulting to the answer model).
+	if config.AppConfig.RouterModel() == "" {
 		return plan
 	}
 
@@ -214,7 +214,7 @@ func (s *Service) extractQueryPlan(ctx context.Context, message string) (queryPl
 		{Role: "system", Content: queryExtractionPrompt},
 		{Role: "user", Content: message},
 	}
-	reply, err := s.provider.StreamChat(ectx, messages, func(string) {})
+	reply, err := streamOnModel(ectx, s.provider, config.AppConfig.RouterModel(), messages, func(string) {})
 	if err != nil {
 		return queryPlan{}, err
 	}

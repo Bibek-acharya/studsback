@@ -49,9 +49,12 @@ type Config struct {
 	VectorDimension    int
 	EmbeddingBatchSize int
 
-	LLMEnabled       bool
-	LLMBaseURL       string
-	LLMModel         string
+	LLMEnabled bool
+	LLMBaseURL string
+	LLMModel   string
+	// LLMRouterModel is the small model for planning and translation calls;
+	// it defaults to LLMModel.
+	LLMRouterModel   string
 	LLMAPIKey        string
 	LLMMaxConcurrent int
 	// LLMChatTimeout is the hard budget for one chat request, from the
@@ -183,6 +186,8 @@ func Load() {
 		dbSSLMode = "require"
 	}
 
+	llmModel := getEnv("LLM_MODEL", "openai/gpt-4o-mini")
+
 	AppConfig = &Config{
 		Port:               getEnv("PORT", "8080"),
 		DBHost:             dbHost,
@@ -218,7 +223,8 @@ func Load() {
 
 		LLMEnabled:       getEnv("LLM_ENABLED", "false") == "true",
 		LLMBaseURL:       getEnv("LLM_BASE_URL", "https://openrouter.ai/api/v1"),
-		LLMModel:         getEnv("LLM_MODEL", "openai/gpt-4o-mini"),
+		LLMModel:         llmModel,
+		LLMRouterModel:   getEnv("LLM_ROUTER_MODEL", llmModel),
 		LLMAPIKey:        getAPIKey(),
 		LLMMaxConcurrent: getEnvInt("LLM_MAX_CONCURRENT_REQUESTS", 4),
 
@@ -268,6 +274,19 @@ func getAPIKey() string {
 		return key
 	}
 	return os.Getenv("OPENROUTER_API_KEY")
+}
+
+// RouterModel is the model for planning and translation calls: the configured
+// router model, or the answer model when none is set. It is nil-safe so
+// callers need not check AppConfig first.
+func (c *Config) RouterModel() string {
+	if c == nil {
+		return ""
+	}
+	if c.LLMRouterModel != "" {
+		return c.LLMRouterModel
+	}
+	return c.LLMModel
 }
 
 func (c *Config) EsewaGatewayURL() string {
