@@ -1,9 +1,292 @@
 package ai
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"studsphere/backend/internal/shared/config"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 )
+
+type fakeProvider struct {
+	block bool
+	reply string
+	calls int
+	// models records the model each request targeted, in order. It stays
+	// empty for requests that ran on the provider's configured default.
+	models []string
+}
+
+func (p *fakeProvider) StreamChat(ctx context.Context, msgs []Message, onToken func(string)) (string, error) {
+	p.calls++
+	if p.block {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	onToken(p.reply)
+	return p.reply, nil
+}
+
+func (p *fakeProvider) StreamChatModel(ctx context.Context, model string, msgs []Message, onToken func(string)) (string, error) {
+	p.models = append(p.models, model)
+	return p.StreamChat(ctx, msgs, onToken)
+}
+
+// newFakeService builds a Service around a fake provider for Chat tests.
+func newFakeService(p Provider) *Service {
+	return &Service{
+		provider:     p,
+		sessions:     map[string][]Message{},
+		sessionLocks: map[string]*sync.Mutex{},
+		llmSlots:     make(chan struct{}, 1),
+		httpClient:   &http.Client{},
+		cache:        newAnswerCache(30*time.Minute, time.Now),
+	}
+}
+
+// seededDB is an in-memory database holding one college row, so retrieval
+// finds context and Chat reaches the provider.
+func seededDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	// In-memory SQLite gives every pooled connection its own database, and
+	// retrieval queries tables concurrently; keep them all on one connection.
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql db: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.Exec(`CREATE TABLE colleges (id integer primary key, name text, description text, location text)`).Error; err != nil {
+		t.Fatalf("create colleges: %v", err)
+	}
+	if err := db.Exec(`INSERT INTO colleges (id, name, description, location) VALUES (12, 'KIST College', 'KIST offers BIT and BSc CSIT.', 'Kathmandu')`).Error; err != nil {
+		t.Fatalf("seed colleges: %v", err)
+	}
+	return db
+}
+
+func TestChatRespectsRequestBudget(t *testing.T) {
+	s := newFakeService(&fakeProvider{block: true})
+	s.db = seededDB(t)
+	cfg := &config.Config{LLMEnabled: true, LLMChatTimeout: 80 * time.Millisecond, AIRetrievalTimeout: 50 * time.Millisecond, LLMMaxConcurrent: 1}
+	config.AppConfig = cfg
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	start := time.Now()
+	err := s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST College"})
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Chat took %s, want under the 1s budget", elapsed)
+	}
+	if err == nil {
+		t.Fatal("want the request budget to end the chat with an error")
+	}
+	// The handler owns the SSE error event (with the friendlier message), so
+	// the service must not write one of its own.
+	if strings.Contains(buf.String(), `"error"`) {
+		t.Fatalf("service wrote an error event the handler will duplicate: %q", buf.String())
+	}
+}
+
+func TestChatStreamsStatusThenTokens(t *testing.T) {
+	// newFakeService is the constructor added with Task 1's fakeProvider.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College]","sources":["College: KIST College"]}`})
+	// The brief's snippet stops at the constructor: with no DB retrieval panics
+	// and with no config the request has no timeouts, so seed both to reach the
+	// provider.
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST"})
+	out := buf.String()
+	status := strings.Index(out, `"status"`)
+	token := strings.Index(out, `"token"`)
+	if status == -1 || token == -1 || status > token {
+		t.Fatalf("want status before tokens, got %q", out)
+	}
+}
+
+func TestChatReplacesStreamedTextWhenValidationRejectsIt(t *testing.T) {
+	// The provider streams an answer carrying an invalid citation; validation
+	// strips it, so the client needs a replace event to swap the bubble text.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College] [College: MIT]","sources":["College: KIST College","College: MIT"]}`})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST"})
+	out := buf.String()
+	if !strings.Contains(out, `"replace":"KIST offers BIT [College: KIST College]"`) {
+		t.Fatalf("want a replace event with the validated answer, got %q", out)
+	}
+	replace := strings.Index(out, `"replace"`)
+	done := strings.Index(out, `"done"`)
+	if done == -1 || replace > done {
+		t.Fatalf("want replace before done, got %q", out)
+	}
+}
+
+func TestChatEmitsSourceLinks(t *testing.T) {
+	// B14: a cited college must come back with the link to its page, so the
+	// frontend can render a source chip under the answer.
+	s := newFakeService(&fakeProvider{reply: `{"answer":"KIST offers BIT [College: KIST College]","sources":["College: KIST College"]}`})
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "KIST"})
+	out := buf.String()
+	if !strings.Contains(out, `"url":"/find-college/12"`) {
+		t.Fatalf("want the college page link in a sources event, got %q", out)
+	}
+	sources := strings.Index(out, `"sources"`)
+	done := strings.Index(out, `"done"`)
+	if sources == -1 || done == -1 || sources > done {
+		t.Fatalf("want sources before done, got %q", out)
+	}
+}
+
+func TestChatAnswersGeneralEducationQuestionWithoutContext(t *testing.T) {
+	// BBA vs BBS matches no database row, so the answer must come from the
+	// model's general knowledge with the official-notice line, not the
+	// database fallback.
+	p := &fakeProvider{reply: "BBA leans management; BBS is broader business study. Check the official notice or the college's page for exact dates and fees."}
+	s := newFakeService(p)
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "What is the difference between BBA and BBS?"})
+	out := buf.String()
+	if p.calls == 0 {
+		t.Fatalf("general education question should reach the provider, got %q", out)
+	}
+	if !strings.Contains(out, "Check the official notice") {
+		t.Fatalf("want the official-notice line in the answer, got %q", out)
+	}
+	if strings.Contains(out, "don't see that in our database") || strings.Contains(out, "couldn't find") {
+		t.Fatalf("general question must not get a database fallback, got %q", out)
+	}
+}
+
+func TestDeterministicAnswer(t *testing.T) {
+	// The greeting names the assistant, so it must use the one brand name.
+	answer, ok := deterministicAnswer("hi")
+	if !ok {
+		t.Fatal(`"hi" should get a deterministic greeting`)
+	}
+	if !strings.Contains(answer, "Sphere AI by Studsphere") {
+		t.Fatalf("greeting should contain the brand name, got %q", answer)
+	}
+}
+
+func TestAnswerCacheTTLZeroDisables(t *testing.T) {
+	prev := config.AppConfig
+	config.AppConfig = &config.Config{AICacheTTLMinutes: 0}
+	t.Cleanup(func() { config.AppConfig = prev })
+
+	ttl := answerCacheTTL()
+	if ttl != 0 {
+		t.Fatalf("answerCacheTTL() = %s, want 0 (disabled)", ttl)
+	}
+	cache := newAnswerCache(ttl, time.Now)
+	cache.Set("key", "value")
+	if _, ok := cache.Get("key"); ok {
+		t.Fatal("a zero TTL must disable the cache")
+	}
+}
+
+func TestChatGivesScopeReplyForOffTopicQuestion(t *testing.T) {
+	// Off-topic questions get a fixed reply explaining what SphereAI covers,
+	// without spending an LLM call.
+	p := &fakeProvider{reply: "never used"}
+	s := newFakeService(p)
+	s.db = seededDB(t)
+	config.AppConfig = &config.Config{LLMEnabled: true, LLMChatTimeout: 5 * time.Second, AIRetrievalTimeout: 2 * time.Second, LLMMaxConcurrent: 1}
+	defer func() { config.AppConfig = nil }()
+
+	var buf bytes.Buffer
+	_ = s.Chat(context.Background(), &buf, ChatRequest{Message: "Who won the last football world cup?"})
+	out := buf.String()
+	if p.calls != 0 {
+		t.Fatalf("off-topic question must not call the provider, calls = %d", p.calls)
+	}
+	if !strings.Contains(out, "I help with colleges, courses, exams and scholarships in Nepal.") {
+		t.Fatalf("want the scope reply, got %q", out)
+	}
+}
+
+// The extraction call is routing work, so it must run on the small router
+// model, not the answer model.
+func TestPlanQueryUsesRouterModel(t *testing.T) {
+	prev := config.AppConfig
+	config.AppConfig = &config.Config{LLMModel: "answer-model", LLMRouterModel: "router-model"}
+	t.Cleanup(func() { config.AppConfig = prev })
+
+	p := &fakeProvider{reply: `{"terms":["kist","fees"]}`}
+	s := newFakeService(p)
+	s.planQuery(context.Background(), "fees there?", nil)
+
+	if len(p.models) != 1 || p.models[0] != "router-model" {
+		t.Fatalf("models = %v, want one request on router-model", p.models)
+	}
+}
+
+func TestSystemPromptIsSlim(t *testing.T) {
+	s := &Service{}
+	contextStr := s.buildContext([]contextResult{
+		{Type: "college", Title: "KIST College", URL: "/find-college/12", Content: "KIST offers BIT and BSc CSIT."},
+		{Type: "course", Title: "BSc CSIT", Content: "A four-year computer science course."},
+		{Type: "scholarship", Title: "Merit Scholarship", Content: "Tuition support for top students."},
+	})
+	prompt := s.buildSystemPrompt(contextStr)
+
+	// Every numbered rule survives the slimming.
+	for n := 1; n <= 13; n++ {
+		if !strings.Contains(prompt, fmt.Sprintf("\n%d. ", n)) {
+			t.Errorf("system prompt is missing rule %d", n)
+		}
+	}
+	// One worked example is enough; rule 9 already gives the JSON format.
+	if got := strings.Count(prompt, "- Student:"); got != 1 {
+		t.Errorf("system prompt has %d examples, want 1", got)
+	}
+	if len(prompt) >= 2500 {
+		t.Errorf("system prompt is %d characters for three context items, want under 2,500", len(prompt))
+	}
+}
+
+func TestCapContextItemsDedupesAndCaps(t *testing.T) {
+	items := []contextResult{
+		{Type: "college", Title: "KIST College"},
+		{Type: "college", Title: "KIST College"},
+		{Type: "course", Title: "BSc CSIT"},
+		{Type: "scholarship", Title: "Merit Scholarship"},
+	}
+	got := capContextItems(items, 2)
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2", len(got))
+	}
+	if got[0].Title != "KIST College" || got[1].Title != "BSc CSIT" {
+		t.Fatalf("got %#v", got)
+	}
+}
 
 func TestValidateResponse(t *testing.T) {
 	s := &Service{}
@@ -11,15 +294,27 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("valid json keeps cited answer", func(t *testing.T) {
 		raw := `{"answer": "KU offers BE [College: Kathmandu University].", "sources": ["College: Kathmandu University"]}`
-		got := s.validateResponse(raw, ctx)
+		got, _, ok := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "KU offers BE") {
 			t.Fatalf("got %q", got)
+		}
+		if !ok {
+			t.Fatal("a parsed answer with a valid citation must report as validated")
+		}
+	})
+
+	t.Run("cited source returns its page link", func(t *testing.T) {
+		ctx := []contextResult{{Type: "college", Title: "KIST College", URL: "/find-college/12"}}
+		raw := `{"answer": "KIST offers BIT [College: KIST College].", "sources": ["College: KIST College"]}`
+		_, sources, _ := s.validateResponse(raw, ctx)
+		if len(sources) != 1 || sources[0] != (sourceLink{Label: "College: KIST College", URL: "/find-college/12", Type: "college"}) {
+			t.Fatalf("got %#v", sources)
 		}
 	})
 
 	t.Run("fenced json is extracted", func(t *testing.T) {
 		raw := "```json\n{\"answer\": \"KU exists [College: Kathmandu University].\", \"sources\": [\"College: Kathmandu University\"]}\n```"
-		got := s.validateResponse(raw, ctx)
+		got, _, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "KU exists") {
 			t.Fatalf("got %q", got)
 		}
@@ -27,19 +322,22 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("plain text reply is shown, not database fallback", func(t *testing.T) {
 		raw := "The best colleges in Nepal include Kathmandu University [College: Kathmandu University]."
-		got := s.validateResponse(raw, ctx)
+		got, _, ok := s.validateResponse(raw, ctx)
 		if strings.Contains(got, "don't see that") {
 			t.Fatalf("parse failure must not return the database fallback, got %q", got)
 		}
 		if got != raw {
 			t.Fatalf("raw reply should be returned verbatim, got %q", got)
 		}
+		if ok {
+			t.Fatal("a parse-failure reply must not report as validated")
+		}
 	})
 
 	t.Run("paraphrased citation with whitespace mismatch is kept", func(t *testing.T) {
 		raw := `{"answer": "Programs include BEc-LL.B [Course: Bachelor of Economics & Bachelor of Law(BEc-LL.B)].", "sources": ["Course: Bachelor of Economics & Bachelor of Law(BEc-LL.B)"]}`
 		ctx := []contextResult{{Type: "course", Title: "Bachelor of Economics & Bachelor of Law (BEc-LL.B)"}}
-		got := s.validateResponse(raw, ctx)
+		got, _, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "Programs include") || strings.Contains(got, "don't see that") {
 			t.Fatalf("whitespace-differing citation must validate, got %q", got)
 		}
@@ -47,14 +345,14 @@ func TestValidateResponse(t *testing.T) {
 
 	t.Run("unrelated citation is stripped and answer falls back", func(t *testing.T) {
 		raw := `{"answer": "MIT is great [College: MIT].", "sources": ["College: MIT"]}`
-		got := s.validateResponse(raw, ctx)
+		got, _, _ := s.validateResponse(raw, ctx)
 		if !strings.Contains(got, "don't see that") {
 			t.Fatalf("unrelated source must trigger fallback, got %q", got)
 		}
 	})
 
 	t.Run("empty reply falls back", func(t *testing.T) {
-		got := s.validateResponse("", ctx)
+		got, _, _ := s.validateResponse("", ctx)
 		if !strings.Contains(got, "don't see that") {
 			t.Fatalf("got %q", got)
 		}

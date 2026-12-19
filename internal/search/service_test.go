@@ -1,9 +1,13 @@
 package search
 
 import (
+	"context"
 	"testing"
+	"time"
 
+	"studsphere/backend/internal/search/ranking"
 	"studsphere/backend/internal/search/retrieval"
+	"studsphere/backend/internal/shared/config"
 )
 
 func TestFilterRelevantCandidates(t *testing.T) {
@@ -55,5 +59,32 @@ func TestDeduplicateCandidatesCollapsesCollegeAndInstitutionProfiles(t *testing.
 	deduplicated := deduplicateCandidates(candidates)
 	if len(deduplicated) != 2 {
 		t.Fatalf("expected two distinct organizations, got %d", len(deduplicated))
+	}
+}
+
+type blockingRetriever struct{ name string }
+
+func (b *blockingRetriever) Search(ctx context.Context, _ retrieval.SearchRequest) ([]retrieval.Candidate, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestSearchDoesNotWaitForeverOnMeilisearch(t *testing.T) {
+	svc := &SearchService{
+		meiliRetriever: &blockingRetriever{name: "meili"},
+		vecRetriever:   &blockingRetriever{name: "vec"},
+		rrf:            ranking.NewRRFScorer(60),
+	}
+	cfg := &config.Config{SearchMeiliTimeout: 60 * time.Millisecond, EmbeddingEnabled: true}
+	config.AppConfig = cfg
+	defer func() { config.AppConfig = nil }()
+
+	start := time.Now()
+	resp := svc.Search(context.Background(), HybridSearchRequest{Query: "CSIT", Page: 1, Limit: 20})
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("Search took %s, want it to give up on a hung Meilisearch", elapsed)
+	}
+	if resp == nil {
+		t.Fatal("Search returned nil response")
 	}
 }

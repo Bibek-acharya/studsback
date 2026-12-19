@@ -25,6 +25,10 @@ type Config struct {
 	InviteSecret string
 	JWTExpiry    string
 
+	// CourseCleanupEnabled runs the course dedupe/fee normalization data
+	// migration on boot. Off by default because it rewrites course rows.
+	CourseCleanupEnabled bool
+
 	SuperAdminEmail    string
 	SuperAdminPassword string
 	SuperAdminRole     string
@@ -49,11 +53,28 @@ type Config struct {
 	VectorDimension    int
 	EmbeddingBatchSize int
 
-	LLMEnabled       bool
-	LLMBaseURL       string
-	LLMModel         string
+	LLMEnabled bool
+	LLMBaseURL string
+	LLMModel   string
+	// LLMRouterModel is the small model for planning and translation calls;
+	// it defaults to LLMModel.
+	LLMRouterModel   string
 	LLMAPIKey        string
 	LLMMaxConcurrent int
+	// LLMChatTimeout is the hard budget for one chat request, from the
+	// request's own deadline through retrieval, the LLM call and validation.
+	LLMChatTimeout time.Duration
+	// AIRetrievalTimeout is the sub-budget for the retrieval phase inside a
+	// chat request, so a slow database or embedding call cannot eat the whole
+	// chat budget.
+	AIRetrievalTimeout time.Duration
+	// AICacheTTLMinutes is how long a validated database-backed answer stays
+	// cached before it is recomputed against the database.
+	AICacheTTLMinutes int
+	// SearchMeiliTimeout bounds the Meilisearch keyword retrieval inside a
+	// site search request, so a hung search backend cannot stall the whole
+	// request.
+	SearchMeiliTimeout time.Duration
 
 	GeminiAPIKey string
 	GeminiModel  string
@@ -169,6 +190,8 @@ func Load() {
 		dbSSLMode = "require"
 	}
 
+	llmModel := getEnv("LLM_MODEL", "openai/gpt-4o-mini")
+
 	AppConfig = &Config{
 		Port:               getEnv("PORT", "8080"),
 		DBHost:             dbHost,
@@ -204,9 +227,15 @@ func Load() {
 
 		LLMEnabled:       getEnv("LLM_ENABLED", "false") == "true",
 		LLMBaseURL:       getEnv("LLM_BASE_URL", "https://openrouter.ai/api/v1"),
-		LLMModel:         getEnv("LLM_MODEL", "openai/gpt-4o-mini"),
+		LLMModel:         llmModel,
+		LLMRouterModel:   getEnv("LLM_ROUTER_MODEL", llmModel),
 		LLMAPIKey:        getAPIKey(),
 		LLMMaxConcurrent: getEnvInt("LLM_MAX_CONCURRENT_REQUESTS", 4),
+
+		LLMChatTimeout:     time.Duration(getEnvInt("LLM_CHAT_TIMEOUT_SECONDS", 60)) * time.Second,
+		AIRetrievalTimeout: time.Duration(getEnvInt("AI_RETRIEVAL_TIMEOUT_SECONDS", 10)) * time.Second,
+		AICacheTTLMinutes:  getEnvInt("AI_CACHE_TTL_MINUTES", 30),
+		SearchMeiliTimeout: time.Duration(getEnvInt("SEARCH_MEILI_TIMEOUT_SECONDS", 5)) * time.Second,
 
 		GeminiAPIKey: getEnv("GEMINI_API_KEY", ""),
 		GeminiModel:  getEnv("GEMINI_MODEL", "gemini-2.0-flash-lite"),
@@ -241,6 +270,9 @@ func Load() {
 		RedisDB:       getEnvInt("REDIS_DB", 0),
 		NATSURL:       getEnv("NATS_URL", "nats://localhost:4222"),
 		NATSStream:    getEnv("NATS_STREAM_NAME", "messaging"),
+
+		// Opt-in data cleanup of course rows; .env.example carries the audit query.
+		CourseCleanupEnabled: getEnv("COURSE_CLEANUP_ENABLED", "false") == "true",
 	}
 }
 
@@ -249,6 +281,19 @@ func getAPIKey() string {
 		return key
 	}
 	return os.Getenv("OPENROUTER_API_KEY")
+}
+
+// RouterModel is the model for planning and translation calls: the configured
+// router model, or the answer model when none is set. It is nil-safe so
+// callers need not check AppConfig first.
+func (c *Config) RouterModel() string {
+	if c == nil {
+		return ""
+	}
+	if c.LLMRouterModel != "" {
+		return c.LLMRouterModel
+	}
+	return c.LLMModel
 }
 
 func (c *Config) EsewaGatewayURL() string {
