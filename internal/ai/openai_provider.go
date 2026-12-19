@@ -29,12 +29,14 @@ type openAIResponseFormat struct {
 }
 
 type openAIStreamRequest struct {
-	Model          string                `json:"model"`
-	Messages       []Message             `json:"messages"`
-	Stream         bool                  `json:"stream"`
-	Temperature    float64               `json:"temperature"`
-	MaxTokens      int                   `json:"max_tokens"`
-	ResponseFormat *openAIResponseFormat `json:"response_format,omitempty"`
+	Model       string    `json:"model"`
+	Messages    []Message `json:"messages"`
+	Stream      bool      `json:"stream"`
+	Temperature float64   `json:"temperature"`
+	MaxTokens   int       `json:"max_tokens"`
+	// ReasoningEffort is only sent for providers that take it (SubQ).
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	ResponseFormat  any    `json:"response_format,omitempty"`
 }
 
 type openAIStreamChunk struct {
@@ -54,6 +56,51 @@ func llmTemperature() float64 {
 		return config.AppConfig.LLMTemperature
 	}
 	return 0.1
+}
+
+func llmMaxTokens() int {
+	if config.AppConfig != nil && config.AppConfig.LLMMaxTokens > 0 {
+		return config.AppConfig.LLMMaxTokens
+	}
+	return 1024
+}
+
+func llmReasoningEffort() string {
+	if config.AppConfig == nil {
+		return ""
+	}
+	return config.AppConfig.LLMReasoningEffort
+}
+
+// answerSchema is the reply shape the system prompt asks for, as a strict JSON
+// Schema for providers that only take json_schema (SubQ): every property is
+// required and additionalProperties is false.
+var answerSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"answer":  map[string]any{"type": "string"},
+		"sources": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+	},
+	"required":             []string{"answer", "sources"},
+	"additionalProperties": false,
+}
+
+// llmResponseFormat returns the response_format field: json_object by default,
+// a strict json_schema when LLM_RESPONSE_FORMAT=json_schema, or nothing for
+// "none" (a nil interface is omitted).
+func llmResponseFormat() any {
+	mode := ""
+	if config.AppConfig != nil {
+		mode = config.AppConfig.LLMResponseFormat
+	}
+	switch mode {
+	case "none":
+		return nil
+	case "json_schema":
+		return map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": answerSchema}}
+	default:
+		return &openAIResponseFormat{Type: "json_object"}
+	}
 }
 
 func (p *OpenAIProvider) StreamChat(ctx context.Context, messages []Message, onToken func(string)) (string, error) {
@@ -79,7 +126,7 @@ func (p *OpenAIProvider) streamChat(ctx context.Context, model string, messages 
 	}
 
 	// ponytail: json_object requires a model that supports response_format — drop the field if switching to one that 400s on it
-	body, err := json.Marshal(openAIStreamRequest{Model: model, Messages: messages, Stream: true, Temperature: llmTemperature(), MaxTokens: 1024, ResponseFormat: &openAIResponseFormat{Type: "json_object"}})
+	body, err := json.Marshal(openAIStreamRequest{Model: model, Messages: messages, Stream: true, Temperature: llmTemperature(), MaxTokens: llmMaxTokens(), ReasoningEffort: llmReasoningEffort(), ResponseFormat: llmResponseFormat()})
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request: %w", err)
 	}

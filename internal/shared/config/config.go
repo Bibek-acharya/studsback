@@ -59,6 +59,13 @@ type Config struct {
 	// LLMTemperature overrides the 0.1 default; 0 means unset. Some providers
 	// (SubQ) only accept 1.
 	LLMTemperature float64
+	// LLMMaxTokens caps the completion, reasoning included for reasoning models
+	// (SubQ); 0 means the 1024 default.
+	LLMMaxTokens int
+	// LLMReasoningEffort is sent as reasoning_effort when set (SubQ: low, high, max).
+	LLMReasoningEffort string
+	// LLMResponseFormat is json_object (default), json_schema or none.
+	LLMResponseFormat string
 	// LLMRouterModel is the small model for planning and translation calls;
 	// it defaults to LLMModel.
 	LLMRouterModel   string
@@ -228,13 +235,16 @@ func Load() {
 		VectorDimension:    getEnvInt("VECTOR_DIMENSION", 1024),
 		EmbeddingBatchSize: getEnvInt("EMBEDDING_BATCH_SIZE", 20),
 
-		LLMEnabled:       getEnv("LLM_ENABLED", "false") == "true",
-		LLMBaseURL:       getEnv("LLM_BASE_URL", "https://openrouter.ai/api/v1"),
-		LLMModel:         llmModel,
-		LLMTemperature:   getEnvFloat("LLM_TEMPERATURE", 0),
-		LLMRouterModel:   getEnv("LLM_ROUTER_MODEL", llmModel),
-		LLMAPIKey:        getAPIKey(),
-		LLMMaxConcurrent: getEnvInt("LLM_MAX_CONCURRENT_REQUESTS", 4),
+		LLMEnabled:         getEnv("LLM_ENABLED", "false") == "true",
+		LLMBaseURL:         getEnv("LLM_BASE_URL", "https://openrouter.ai/api/v1"),
+		LLMModel:           llmModel,
+		LLMTemperature:     getEnvFloat("LLM_TEMPERATURE", 0),
+		LLMMaxTokens:       getEnvInt("LLM_MAX_TOKENS", 0),
+		LLMReasoningEffort: getEnv("LLM_REASONING_EFFORT", ""),
+		LLMResponseFormat:  getEnv("LLM_RESPONSE_FORMAT", ""),
+		LLMRouterModel:     getEnv("LLM_ROUTER_MODEL", llmModel),
+		LLMAPIKey:          getAPIKey(),
+		LLMMaxConcurrent:   getEnvInt("LLM_MAX_CONCURRENT_REQUESTS", 4),
 
 		LLMChatTimeout:     time.Duration(getEnvInt("LLM_CHAT_TIMEOUT_SECONDS", 60)) * time.Second,
 		AIRetrievalTimeout: time.Duration(getEnvInt("AI_RETRIEVAL_TIMEOUT_SECONDS", 10)) * time.Second,
