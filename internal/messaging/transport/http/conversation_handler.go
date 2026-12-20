@@ -23,6 +23,8 @@ type ConversationResponse struct {
 	domain.Conversation
 	StudentName     string `json:"student_name"`
 	InstitutionName string `json:"institution_name"`
+	InstitutionLogo string `json:"institution_logo"`
+	StudentImage    string `json:"student_image"`
 }
 
 func (h *ConversationHandler) List(c *gin.Context) {
@@ -63,6 +65,9 @@ func (h *ConversationHandler) List(c *gin.Context) {
 		var instName string
 		h.db.Table("institution_users").Where("id = ?", conv.InstitutionID).Select("institution_name").Scan(&instName)
 		cr.InstitutionName = instName
+
+		h.db.Table("institution_users").Where("id = ?", conv.InstitutionID).Select("logo_url").Scan(&cr.InstitutionLogo)
+		h.db.Table("users").Where("id = ?", conv.StudentID).Select("image_url").Scan(&cr.StudentImage)
 
 		result = append(result, cr)
 	}
