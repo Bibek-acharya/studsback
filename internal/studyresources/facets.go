@@ -272,7 +272,10 @@ func facetOrder(sortName string) string {
 	case SortSubject:
 		return "LOWER(subject) ASC, created_at DESC, id DESC"
 	case SortShortest:
-		return "CASE WHEN exam_minutes > 0 THEN 0 ELSE 1 END, exam_minutes ASC, created_at DESC, id DESC"
+		// Model papers carry exam_minutes, video lectures duration_seconds; the
+		// shorter of whichever is known sorts first, unknowns last.
+		return "CASE WHEN COALESCE(NULLIF(duration_seconds, 0), exam_minutes * 60) > 0 THEN 0 ELSE 1 END, " +
+			"COALESCE(NULLIF(duration_seconds, 0), exam_minutes * 60) ASC, created_at DESC, id DESC"
 	case SortRecentEdit:
 		return "updated_at DESC, id DESC"
 	default:

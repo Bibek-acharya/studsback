@@ -81,6 +81,8 @@ func TestStudyResourceRouteSurfaceIsExactlyThis(t *testing.T) {
 		// The two session-gated routes: the document download and the mint.
 		"GET /api/v1/study-resources/:id/download",
 		"GET /api/v1/study-resources/:id/playback-token",
+		// Filing a moderation report: session-gated, one report per student.
+		"POST /api/v1/study-resources/:id/report",
 		// Inline video playback, authorized by the playback token rather than
 		// by a session. Deliberately not behind authMW — see routes.go.
 		"GET /api/v1/study-resources/:id/stream",

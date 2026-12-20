@@ -85,7 +85,7 @@ func requireSubstrings(t *testing.T, label, got string, want ...string) {
 // award, which price, and by how much — because an operator has to be able to
 // act on the message without reading reachability.go.
 func TestCheckReachabilityDetectsBothCurrentViolations(t *testing.T) {
-	violations := CheckReachability(DefaultEconomyConfig())
+	violations := CheckReachability(retiredLaunchDefaults())
 	if len(violations) != 2 {
 		t.Fatalf("violations=%d want 2: the defaults must be reported as breaking both rules, got %+v", len(violations), violations)
 	}
@@ -124,7 +124,7 @@ func TestCheckReachabilityDetectsBothCurrentViolations(t *testing.T) {
 	// And ValidateEconomyConfig's field rules are NOT what is complaining.
 	// The defaults break the invariant and nothing else, so a rejection of them
 	// on those grounds is about the loop and not about a bad field.
-	err := ValidateReachability(DefaultEconomyConfig())
+	err := ValidateReachability(retiredLaunchDefaults())
 	var verr *ValidationError
 	if !errors.As(err, &verr) {
 		t.Fatalf("ValidateReachability error = %v, want a *ValidationError", err)
@@ -147,7 +147,7 @@ func TestCheckReachabilityDetectsBothCurrentViolations(t *testing.T) {
 // 25 and the rule would be a complaint about instalment granularity rather than
 // about whether the loop closes.
 func TestTheProfileInstalmentIsNotCountedAsASingleAward(t *testing.T) {
-	v := violationByRule(CheckReachability(DefaultEconomyConfig()), RuleAwardReachesCheapestPrice)
+	v := violationByRule(CheckReachability(retiredLaunchDefaults()), RuleAwardReachesCheapestPrice)
 	if v == nil {
 		t.Fatal("rule 1 was not reported at all")
 	}
@@ -337,9 +337,12 @@ func TestUpdateEconomyConfigRejectsAWriteThatBreaksReachability(t *testing.T) {
 // base, the invariant has been weakened, not the config fixed.
 func TestUpdateEconomyConfigRejectsEveryWriteWhileTheStoredConfigIsNonCompliant(t *testing.T) {
 	svc, settings, _, _ := testService(t)
-	// No seed: Load falls back to DefaultEconomyConfig, which is the current
-	// real state of a deployment that has never been configured.
-	if violations := CheckReachability(DefaultEconomyConfig()); len(violations) == 0 {
+	// Seed the retired launch figures: the live defaults are compliant now, so
+	// this is the state of an environment that stored the old figures.
+	if b, err := json.Marshal(retiredLaunchDefaults()); err == nil {
+		settings.values[EconomyConfigSettingKey] = string(b)
+	}
+	if violations := CheckReachability(retiredLaunchDefaults()); len(violations) == 0 {
 		t.Skip("the defaults are compliant now; this test is about the non-compliant state and no longer applies")
 	}
 
@@ -406,12 +409,6 @@ func TestLoadingTheCurrentNonCompliantConfigStillSucceeds(t *testing.T) {
 		store func(*fakeSettings)
 	}{
 		{
-			// The defaults it falls back to when nothing is stored — a fresh
-			// environment, and every environment until an admin writes.
-			name:  "falling back to the defaults",
-			store: func(*fakeSettings) {},
-		},
-		{
 			// The stored row. Unmarshalled onto the defaults, so this is the
 			// shape a row written by an older build reads back as.
 			name: "reading the stored coin_economy row",
@@ -462,7 +459,7 @@ func TestReachabilityWarningIsNamedAndGradesItsUrgency(t *testing.T) {
 		t.Errorf("a compliant config produced a warning: %s", warning)
 	}
 
-	warning := ReachabilityWarning(DefaultEconomyConfig())
+	warning := ReachabilityWarning(retiredLaunchDefaults())
 	if warning == "" {
 		t.Fatal("the non-compliant defaults produced no warning")
 	}
@@ -480,7 +477,7 @@ func TestReachabilityWarningIsNamedAndGradesItsUrgency(t *testing.T) {
 
 	// The same broken figures with a gate on are a different sentence: now a
 	// student can reach them.
-	live := DefaultEconomyConfig()
+	live := retiredLaunchDefaults()
 	live.Gates.StudyResource = true
 	requireSubstrings(t, "warning with a gate on", ReachabilityWarning(live),
 		"LIVE RIGHT NOW", "gates_enabled.study_resource")
@@ -491,7 +488,7 @@ func TestReachabilityWarningIsNamedAndGradesItsUrgency(t *testing.T) {
 // only clawback_window_days is refused for a price they never touched. Without a
 // preamble saying so, the rejection reads as though their own edit caused it.
 func TestAReachabilityRejectionSaysTheViolationMayPreDateTheRequest(t *testing.T) {
-	cfg := DefaultEconomyConfig()
+	cfg := retiredLaunchDefaults()
 	err := ValidateReachability(cfg)
 	if err == nil {
 		t.Fatal("the shipped defaults must violate the invariant; if they no longer do, the fixtures are stale")
@@ -538,4 +535,23 @@ func ruleFields(t *testing.T, err error) []FieldError {
 		out = append(out, f)
 	}
 	return out
+}
+
+// retiredLaunchDefaults is the economy that shipped before the figures were
+// fixed: prices.study_resource 40 and prices.video 90 against a lowest award
+// of 25 and a top award of 80. It is kept as a fixture because the violation
+// tests need a config that really is broken, and the live defaults are not.
+func retiredLaunchDefaults() EconomyConfig {
+	cfg := darkDefaultEconomyConfig()
+	cfg.Prices.StudyResource = 40
+	cfg.Prices.Video = 90
+	return cfg
+}
+
+// The live defaults must close the loop: if someone edits them back into
+// violation, the server would log STUDS_TOKEN_ECONOMY_REACHABILITY_VIOLATED.
+func TestDefaultEconomyIsReachable(t *testing.T) {
+	if v := CheckReachability(DefaultEconomyConfig()); len(v) != 0 {
+		t.Fatalf("the default economy breaks reachability: %+v", v)
+	}
 }

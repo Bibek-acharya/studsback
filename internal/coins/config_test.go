@@ -99,7 +99,7 @@ func TestDefaultEconomyConfigMatchesAgreedPlaceholders(t *testing.T) {
 
 	// Spelled out rather than compared against a literal, because the point of
 	// the test is that the shipped placeholders are these numbers.
-	if cfg.Prices.StudyResource != 40 || cfg.Prices.Video != 90 || cfg.Prices.MockTest != 60 {
+	if cfg.Prices.StudyResource != 25 || cfg.Prices.Video != 80 || cfg.Prices.MockTest != 60 {
 		t.Fatalf("prices wrong: %+v", cfg.Prices)
 	}
 	if cfg.Awards.ProfileComplete != 25 || cfg.Awards.ProfileInstalment != 5 || cfg.Awards.ProfileInstalments != 5 {
@@ -130,26 +130,32 @@ func TestDefaultEconomyConfigMatchesAgreedPlaceholders(t *testing.T) {
 	if cfg.ClawbackWindowDays != 180 {
 		t.Fatalf("clawback_window_days=%d want 180", cfg.ClawbackWindowDays)
 	}
-	if cfg.Gates.StudyResource || cfg.Gates.Video || cfg.Gates.MockTest {
-		t.Fatalf("gates_enabled=%+v, want all three off", cfg.Gates)
+	if !cfg.Gates.StudyResource || !cfg.Gates.Video || !cfg.Gates.MockTest || !cfg.UnlockEndpointEnabled {
+		t.Fatalf("gates_enabled=%+v unlock=%t, want all three gates on and unlock on",
+			cfg.Gates, cfg.UnlockEndpointEnabled)
 	}
 }
 
-// The gates ship dark, and this is the test that says so independently of the
-// JSON shape: a build that shipped a gate on would change what a student
-// experiences the moment it deployed, and the only thing standing between that
-// and production is a default nobody is supposed to edit.
-func TestGatesShipDark(t *testing.T) {
+// darkDefaultEconomyConfig is the defaults with every gate and the unlock
+// endpoint off: the baseline for tests about switching things ON.
+func darkDefaultEconomyConfig() EconomyConfig {
+	cfg := DefaultEconomyConfig()
+	cfg.Gates = GatesEnabledConfig{}
+	cfg.UnlockEndpointEnabled = false
+	return cfg
+}
+
+// Every class is charged by default, and each gate is still its own switch.
+func TestEveryGateIsOnByDefault(t *testing.T) {
 	cfg := DefaultEconomyConfig()
 	for _, class := range ResourceTypes {
-		if cfg.GateEnabled(class) {
-			t.Errorf("gates_enabled.%s is on in the default config; it must ship off", class)
+		if !cfg.GateEnabled(class) {
+			t.Errorf("gates_enabled.%s must be on in the default config", class)
 		}
 	}
 
-	// A stored config written before gates_enabled existed reads back through
-	// Load, which unmarshals onto the defaults — so an absent key is off too,
-	// not "on because it was missing".
+	// A stored config that omits gates_enabled reads back through Load, which
+	// unmarshals onto the defaults, so an absent key takes the default.
 	settings := newFakeSettings()
 	settings.values[EconomyConfigSettingKey] = `{"prices":{"study_resource":60}}`
 	loaded, err := NewConfigStore(settings).Load()
@@ -159,22 +165,22 @@ func TestGatesShipDark(t *testing.T) {
 	if loaded.Prices.StudyResource != 60 {
 		t.Fatalf("the stored price did not apply: %+v", loaded.Prices)
 	}
-	if loaded.GateEnabled(ResourceTypeStudyResource) {
-		t.Error("a stored config that omits gates_enabled came up with the document gate on")
+	if !loaded.GateEnabled(ResourceTypeStudyResource) {
+		t.Error("a stored config that omits gates_enabled lost the document gate")
 	}
 
-	// One class at a time: turning the document gate on must not drag video or
-	// mock tests with it, or an incident response reverts less than it means to.
-	settings.values[EconomyConfigSettingKey] = `{"gates_enabled":{"study_resource":true}}`
+	// One class at a time: switching the document gate off must not drag video
+	// or mock tests with it, or an incident response reverts more than it means to.
+	settings.values[EconomyConfigSettingKey] = `{"gates_enabled":{"study_resource":false}}`
 	loaded, err = NewConfigStore(settings).Load()
 	if err != nil {
-		t.Fatalf("load a config with one gate on: %v", err)
+		t.Fatalf("load a config with one gate off: %v", err)
 	}
-	if !loaded.GateEnabled(ResourceTypeStudyResource) {
-		t.Error("the document gate did not come on")
+	if loaded.GateEnabled(ResourceTypeStudyResource) {
+		t.Error("the document gate did not go off")
 	}
-	if loaded.GateEnabled(ResourceTypeVideo) || loaded.GateEnabled(ResourceTypeMockTest) {
-		t.Errorf("enabling one gate enabled another: %+v", loaded.Gates)
+	if !loaded.GateEnabled(ResourceTypeVideo) || !loaded.GateEnabled(ResourceTypeMockTest) {
+		t.Errorf("switching one gate off switched another: %+v", loaded.Gates)
 	}
 }
 
@@ -207,7 +213,7 @@ func TestGatesAreSettableOneClassAtATime(t *testing.T) {
 	// with every gate off, because a merge never turns a gate OFF that the
 	// request did not mention — that is what makes a one-class incident response
 	// possible without re-sending the whole block.
-	video := applyEconomyConfigUpdate(DefaultEconomyConfig(), UpdateEconomyConfigRequest{
+	video := applyEconomyConfigUpdate(darkDefaultEconomyConfig(), UpdateEconomyConfigRequest{
 		Gates: &UpdateGatesRequest{Video: boolp(true)},
 	})
 	if !video.GateEnabled(ResourceTypeVideo) || video.GateEnabled(ResourceTypeStudyResource) {
@@ -230,17 +236,13 @@ func TestDefaultEconomyConfigIsValid(t *testing.T) {
 // over a zero-priced class is rejected outright rather than deployed and then
 // failing every purchase of that class.
 func TestUnlockEndpointShipsDarkAndCannotBeEnabledOverAFreeClass(t *testing.T) {
-	if DefaultEconomyConfig().UnlockEndpointEnabled {
-		t.Fatal("the default config has the unlock write path enabled; it must ship dark")
+	if !DefaultEconomyConfig().UnlockEndpointEnabled {
+		t.Fatal("the default config must have the unlock write path enabled: the document gate needs it")
 	}
 	// A stored value that omits the key entirely also reads as false, because
 	// Load unmarshals onto the defaults. A config written before this field
 	// existed must not come up with purchases switched on.
-	if got := DefaultEconomyConfig(); got.UnlockEndpointEnabled {
-		t.Fatalf("unlock_endpoint_enabled = %t, want false", got.UnlockEndpointEnabled)
-	}
-
-	enabled := DefaultEconomyConfig()
+	enabled := darkDefaultEconomyConfig()
 	enabled.UnlockEndpointEnabled = true
 	if err := ValidateEconomyConfig(enabled); err != nil {
 		t.Fatalf("enabling the write path with every class priced must validate, got: %v", err)
@@ -310,15 +312,15 @@ func asValidationError(err error, target **ValidationError) bool {
 // a rename or a dropped field from silently breaking the admin screen, the
 // system_settings payload, and every future ledger read of it.
 func TestEconomyConfigJSONShape(t *testing.T) {
-	const want = `{"prices":{"study_resource":40,"video":90,"mock_test":60},` +
+	const want = `{"prices":{"study_resource":25,"video":80,"mock_test":60},` +
 		`"awards":{"profile_complete":25,"profile_instalment":5,"profile_instalments":5,` +
 		`"referral_referrer":60,"referral_referred":25,"resource_approved":80,"forum_post":5},` +
 		`"allowance":{"document_unlocks":3,"video_unlocks":1,"mock_test_unlocks":1,"expires_in_days":30},` +
 		`"expiry":{"free_days":30,"earned_days":365,"activity_extend_days":180},` +
 		`"referral":{"monthly_cap":10,"lifetime_coin_cap":600,"hold_days":7},` +
 		`"clawback_window_days":180,` +
-		`"gates_enabled":{"study_resource":false,"video":false,"mock_test":false},` +
-		`"unlock_endpoint_enabled":false}`
+		`"gates_enabled":{"study_resource":true,"video":true,"mock_test":true},` +
+		`"unlock_endpoint_enabled":true}`
 
 	got, err := json.Marshal(DefaultEconomyConfig())
 	if err != nil {
@@ -397,7 +399,7 @@ func TestValidateEconomyConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := DefaultEconomyConfig()
+			cfg := darkDefaultEconomyConfig()
 			tc.mutate(&cfg)
 
 			err := ValidateEconomyConfig(cfg)
@@ -595,7 +597,7 @@ func TestConfigStoreLoadMergesStoredValueOntoDefaults(t *testing.T) {
 	if got.Prices.StudyResource != 75 {
 		t.Fatalf("study_resource=%d want the stored 75", got.Prices.StudyResource)
 	}
-	if got.Prices.Video != 90 || got.Prices.MockTest != 60 {
+	if got.Prices.Video != 80 || got.Prices.MockTest != 60 {
 		t.Fatalf("omitted price keys did not fall back to defaults: %+v", got.Prices)
 	}
 	if got.Referral != DefaultEconomyConfig().Referral {
@@ -642,8 +644,8 @@ func TestConfigStoreCachesReadsWithinTTLAndReloadsAfter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load inside ttl: %v", err)
 	}
-	if cfg.Prices.Video != 90 {
-		t.Fatalf("video=%d want the cached 90", cfg.Prices.Video)
+	if cfg.Prices.Video != 80 {
+		t.Fatalf("video=%d want the cached 80", cfg.Prices.Video)
 	}
 	if settings.reads != 1 {
 		t.Fatalf("reads=%d want 1 inside the ttl", settings.reads)
@@ -869,6 +871,9 @@ func TestUpdateEconomyConfigRejectsInvalidUpdateWithoutWriting(t *testing.T) {
 // jointly invalid is still refused.
 func TestUpdateEconomyConfigValidatesTheMergedWhole(t *testing.T) {
 	svc, settings, _, _ := testService(t)
+	dark, _ := json.Marshal(darkDefaultEconomyConfig())
+	settings.values[EconomyConfigSettingKey] = string(dark)
+	settings.writes = 0
 
 	// Dropping the video price to 0 alone would be invalid; pairing it with
 	// dropping the video allowance makes the whole thing legal, and that is the

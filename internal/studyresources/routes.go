@@ -53,6 +53,7 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 		{
 			authenticated.GET("/:id/download", h.DownloadResource)
 			authenticated.GET("/:id/playback-token", h.IssuePlaybackToken)
+			authenticated.POST("/:id/report", h.ReportResource)
 		}
 
 		admin := v1.Group("/admin/study-resources")

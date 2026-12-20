@@ -97,16 +97,18 @@ func quotedList(values []string) string {
 // migrated database would have kept the old vocabulary and rejected every expiry
 // write.
 func dropConstraintIfPresent(db *gorm.DB, name string) error {
-	var exists bool
-	err := db.Raw(`SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = ?)`, name).Scan(&exists).Error
+	// The constraint lives on whatever table owns it (coin_journal, referrals,
+	// study_resources), so ask Postgres instead of assuming one.
+	var table string
+	err := db.Raw(`SELECT COALESCE(MAX(conrelid::regclass::text), '') FROM pg_constraint WHERE conname = ?`, name).Scan(&table).Error
 	if err != nil {
 		// Not Postgres, or no pg_constraint. Nothing to drop.
 		return nil
 	}
-	if !exists {
+	if table == "" {
 		return nil
 	}
-	if err := db.Exec(`ALTER TABLE study_resources DROP CONSTRAINT ` + name).Error; err != nil {
+	if err := db.Exec(`ALTER TABLE ` + table + ` DROP CONSTRAINT ` + name).Error; err != nil {
 		return fmt.Errorf("migrations: drop %s: %w", name, err)
 	}
 	return nil

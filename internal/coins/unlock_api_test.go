@@ -167,7 +167,7 @@ func testAPI(t *testing.T, entitlements *fakeEntitlements, wallet *fakeWallet, m
 	}
 
 	settings := newFakeSettings()
-	cfg := DefaultEconomyConfig()
+	cfg := retiredLaunchDefaults() // these tests are written against 40/90 prices
 	cfg.UnlockEndpointEnabled = true
 	if mutate != nil {
 		mutate(&cfg)
@@ -226,7 +226,7 @@ func testRequest() UnlockRequest {
 // wrong answer for a student with no coins.
 func TestUnlockChecksEntitlementBeforeAnythingElse(t *testing.T) {
 	const userID = uint(4242)
-	cfg := DefaultEconomyConfig()
+	cfg := retiredLaunchDefaults()
 	price := cfg.Prices.StudyResource
 
 	lapsed := fmt.Errorf("%w: %w: the allowance expired", ErrNoAllowanceRemaining, ErrAllowanceExpired)
@@ -334,7 +334,7 @@ func TestUnlockChecksEntitlementBeforeAnythingElse(t *testing.T) {
 // ErrAlreadyUnlocked arriving from the allowance attempt — which is what a
 // request that lost the race sees — has to be answered the same way.
 func TestAlreadyUnlockedIsNeverAnError(t *testing.T) {
-	cfg := DefaultEconomyConfig()
+	cfg := retiredLaunchDefaults()
 	for _, tc := range []struct {
 		name  string
 		setup *fakeEntitlements

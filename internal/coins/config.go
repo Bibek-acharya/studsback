@@ -199,8 +199,11 @@ type EconomyConfig struct {
 func DefaultEconomyConfig() EconomyConfig {
 	return EconomyConfig{
 		Prices: PriceConfig{
-			StudyResource: 40,
-			Video:         90,
+			// Fixed so the economy is reachable (05 §2.2): the easiest award
+			// (25) buys the cheapest item, and one approved upload (80) buys
+			// anything. CheckReachability pins this in the tests.
+			StudyResource: 25,
+			Video:         80,
 			MockTest:      60,
 		},
 		Awards: AwardConfig{
@@ -244,14 +247,15 @@ func DefaultEconomyConfig() EconomyConfig {
 		// Explicit rather than left to the zero value, because "off" is a
 		// decision here and not an accident of a struct literal. See the field
 		// comment for why the write path ships dark.
-		UnlockEndpointEnabled: false,
-		// Every gate off. This is the "ship with gates_enabled false" line of
+		UnlockEndpointEnabled: true,
+		// Documents, videos and mock tests are all charged.
+		// Previously: every gate off. This is the "ship with gates_enabled false" line of
 		// 04-implementation-plan.md §4.4, and it is the reason a student
 		// experiences nothing from this slice until an admin writes here.
 		Gates: GatesEnabledConfig{
-			StudyResource: false,
-			Video:         false,
-			MockTest:      false,
+			StudyResource: true,
+			Video:         true,
+			MockTest:      true,
 		},
 	}
 }
