@@ -77,7 +77,7 @@ func seededColleges(t *testing.T) (*Service, *College, *College) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&College{}); err != nil {
+	if err := db.AutoMigrate(&College{}, &institution.InstitutionUser{}, &institution.InstitutionEvent{}, &institution.InstitutionNews{}, &institution.InstitutionBlog{}, &institution.InstitutionMedia{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 
@@ -508,7 +508,7 @@ func TestAnInstitutionWithoutATenantLookupIsDenied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&College{}); err != nil {
+	if err := db.AutoMigrate(&College{}, &institution.InstitutionUser{}, &institution.InstitutionEvent{}, &institution.InstitutionNews{}, &institution.InstitutionBlog{}, &institution.InstitutionMedia{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 	c := College{Name: "Lonely", Location: "X"}

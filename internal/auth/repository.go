@@ -303,15 +303,20 @@ func (r *Repository) CreateOrUpdateSubscription(sub *InstitutionSubscription) er
 	return r.db.Save(sub).Error
 }
 
+// DeleteInstitutionUser removes the account together with its events, news,
+// blogs, media and uploaded files (logo, banner, card image included).
 func (r *Repository) DeleteInstitutionUser(id uint) error {
-	result := r.db.Unscoped().Delete(&InstitutionUser{}, id)
-	if result.Error != nil {
-		return result.Error
+	var u InstitutionUser
+	if err := r.db.Unscoped().First(&u, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("institution not found")
+		}
+		return err
 	}
-	if result.RowsAffected == 0 {
-		return errors.New("institution not found")
+	if err := r.db.Unscoped().Delete(&InstitutionUser{}, id).Error; err != nil {
+		return err
 	}
-	return nil
+	return institution.PurgeContent(r.db, id, u.LogoURL, u.BannerURL, u.CardImageURL)
 }
 
 func (r *Repository) FindEducationEntriesByUserID(userID uint) ([]EducationEntry, error) {

@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"studsphere/backend/internal/institution"
 	"studsphere/backend/internal/shared/utils"
 )
 
@@ -313,8 +314,22 @@ func (r *Repository) Update(college *College) error {
 	return r.db.Save(college).Error
 }
 
+// Delete removes the college and the events, news, blogs, media and files of any
+// institution account claiming it. The account itself is kept.
 func (r *Repository) Delete(id uint) error {
-	return r.db.Unscoped().Delete(&College{}, id).Error
+	var ids []uint
+	if err := r.db.Table("institution_users").Where("college_id = ?", id).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if err := r.db.Unscoped().Delete(&College{}, id).Error; err != nil {
+		return err
+	}
+	for _, iid := range ids {
+		if err := institution.PurgeContent(r.db, iid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *Repository) Approve(id uint) error {
