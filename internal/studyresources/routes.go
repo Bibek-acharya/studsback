@@ -70,6 +70,7 @@ func RegisterRoutes(r *gin.Engine, authMW, superadminRoleMW gin.HandlerFunc, h *
 			// because moderation IS admin work and there is no tenant whose claim
 			// to it exists.
 			admin.GET("/pending", h.PendingReviewQueue)
+			admin.GET("/:id/file", h.AdminViewFile)
 			admin.POST("/:id/approve", h.ApproveResource)
 			admin.POST("/:id/reject", h.RejectResource)
 		}

@@ -55,6 +55,7 @@ func TestStudyResourceRouteSurfaceIsExactlyThis(t *testing.T) {
 		// content are /:id/download (gated) and /:id/stream (token-gated).
 		"DELETE /api/v1/admin/study-resources/:id",
 		"GET /api/v1/admin/study-resources",
+		"GET /api/v1/admin/study-resources/:id/file",
 		"POST /api/v1/admin/study-resources",
 		"POST /api/v1/admin/study-resources/:id/file",
 		// The §5.3 moderation queue and its two decisions. Approve publishes AND
