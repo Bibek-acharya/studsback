@@ -1245,19 +1245,6 @@ func (s *Service) GetEducationCourseDetailsByID(id string) (*CourseDetailsRespon
 	return response, nil
 }
 
-func (s *Service) GetEducationNews() ([]NewsResponse, error) {
-	news, err := s.repo.FindNews(10)
-	if err != nil {
-		return nil, err
-	}
-
-	responses := make([]NewsResponse, 0, len(news))
-	for _, n := range news {
-		responses = append(responses, buildNewsResponse(n))
-	}
-	return responses, nil
-}
-
 func (s *Service) GetEducationNewsByID(id string) (*NewsResponse, error) {
 	news, err := s.repo.FindNewsByID(id)
 	if err != nil {

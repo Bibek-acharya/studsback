@@ -495,12 +495,6 @@ func (r *Repository) FindCollegesByIDs(ids []uint) ([]College, error) {
 	return colleges, err
 }
 
-func (r *Repository) FindNews(limit int) ([]News, error) {
-	var news []News
-	err := r.db.Order("created_at desc").Limit(limit).Find(&news).Error
-	return news, err
-}
-
 func (r *Repository) FindNewsFiltered(page, limit int, category, search, sort string, universityID *uint) ([]News, int64, error) {
 	var err error
 

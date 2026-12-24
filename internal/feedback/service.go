@@ -2,7 +2,6 @@ package feedback
 
 import (
 	"context"
-	"unicode/utf8"
 
 	"studsphere/backend/internal/notification"
 )
@@ -53,6 +52,7 @@ func (s *Service) SubmitAuthTestimonial(userID uint, req CreateTestimonialReques
 		Rating:      req.Rating,
 		Experience:  req.Review,
 		Designation: req.Designation,
+		Email:       req.Email,
 	}
 	if err := s.repo.Create(f); err != nil {
 		return nil, err
@@ -84,17 +84,11 @@ func (s *Service) buildResponse(feedbacks []Feedback) ([]FeedbackResponse, error
 
 	responses := make([]FeedbackResponse, 0, len(feedbacks))
 	for _, f := range feedbacks {
-		experience := f.Experience
-		if utf8.RuneCountInString(experience) > 300 {
-			runes := []rune(experience)
-			experience = string(runes[:300]) + "..."
-		}
-
 		resp := FeedbackResponse{
 			ID:         f.ID,
 			UserID:     f.UserID,
 			Rating:     f.Rating,
-			Experience: experience,
+			Experience: f.Experience,
 			Email:      f.Email,
 			CreatedAt:  f.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		}
@@ -110,8 +104,9 @@ func (s *Service) buildResponse(feedbacks []Feedback) ([]FeedbackResponse, error
 			resp.Role = f.Designation
 		}
 
-		if resp.Role == "" {
-			resp.Role = "StudSphere User"
+		// "StudSphere User" was the old default and is still stored on existing rows.
+		if resp.Role == "" || resp.Role == "StudSphere User" {
+			resp.Role = "Student"
 		}
 		if resp.UserName == "" {
 			resp.UserName = "Anonymous"
@@ -146,6 +141,10 @@ func (s *Service) ListPublicFeedback(limit int) ([]FeedbackResponse, error) {
 	feedbacks, err := s.repo.FindPublic(limit)
 	if err != nil {
 		return nil, err
+	}
+	// Emails are for follow-up by admins, never for the public list.
+	for i := range feedbacks {
+		feedbacks[i].Email = ""
 	}
 	return s.buildResponse(feedbacks)
 }

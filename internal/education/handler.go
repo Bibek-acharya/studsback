@@ -184,16 +184,6 @@ func (h *Handler) GetEducationNews(c *gin.Context) {
 		universityID = &id
 	}
 
-	if category == "" && search == "" && universityID == nil {
-		news, err := h.service.GetEducationNews()
-		if err != nil {
-			response.Error(c, http.StatusInternalServerError, "Failed to fetch news")
-			return
-		}
-		response.Success(c, http.StatusOK, "News retrieved successfully", gin.H{"news": news})
-		return
-	}
-
 	news, meta, err := h.service.GetEducationNewsFiltered(page, limit, category, search, sort, universityID)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to fetch news")
