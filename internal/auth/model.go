@@ -66,6 +66,7 @@ type User struct {
 	Role                string       `gorm:"default:'student'" json:"role"`
 	Status              string       `gorm:"default:'active'" json:"status"`
 	LastLoginAt         *time.Time   `json:"last_login_at"`
+	SuspendedUntil      *time.Time   `json:"suspended_until,omitempty"`
 	ScheduledDeletionAt *time.Time   `json:"scheduled_deletion_at,omitempty"`
 	TOTPSecret          string       `gorm:"default:''" json:"-"`
 	TOTPEnabled         bool         `gorm:"default:false" json:"totp_enabled"`
@@ -272,4 +273,6 @@ type ProfileDocument struct {
 	Type      string         `gorm:"default:'document'" json:"type"`
 	MimeType  string         `gorm:"default:''" json:"mime_type"`
 	URL       string         `gorm:"not null" json:"url"`
+	// Status is pending, verified or rejected; a re-upload is a new, pending row.
+	Status string `gorm:"type:varchar(16);not null;default:'pending'" json:"status"`
 }

@@ -134,6 +134,7 @@ type Entry struct {
 	Tags      []string  `json:"tags"`
 	Body      string    `json:"body"`
 	Author    string    `json:"author"`
+	UserID    uint      `json:"user_id"` // for the verified tick
 	CreatedAt time.Time `json:"created_at"`
 	Mine      bool      `json:"mine"`
 }
@@ -314,7 +315,7 @@ func entryOf(review Review, first, last string, viewerID uint) Entry {
 	_ = json.Unmarshal([]byte(review.Tags), &tags)
 	return Entry{
 		ID: review.ID, Stars: review.Stars, Tags: tags, Body: review.Body,
-		Author: DisplayName(first, last), CreatedAt: review.CreatedAt,
+		Author: DisplayName(first, last), UserID: review.UserID, CreatedAt: review.CreatedAt,
 		Mine: viewerID != 0 && review.UserID == viewerID,
 	}
 }

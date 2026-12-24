@@ -420,7 +420,7 @@ func (r *Repository) FindAllUsers(search string, page, limit int) ([]User, int64
 }
 
 func (r *Repository) UpdateUserStatus(userID uint, status string) error {
-	return r.db.Model(&User{}).Where("id = ?", userID).Update("status", status).Error
+	return r.db.Model(&User{}).Where("id = ?", userID).Updates(map[string]any{"status": status, "suspended_until": nil}).Error
 }
 
 func (r *Repository) FindUserByIDWithStatus(userID uint) (*User, error) {

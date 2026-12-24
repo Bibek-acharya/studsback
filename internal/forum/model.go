@@ -104,6 +104,8 @@ type ForumReport struct {
 	User      User      `gorm:"foreignKey:UserID" json:"-"`
 	Reasons   string    `gorm:"type:text;not null" json:"reasons"`
 	OtherText string    `gorm:"type:text" json:"other_text"`
+	// ReviewedAt is set when an admin has handled the report.
+	ReviewedAt *time.Time `json:"reviewed_at"`
 }
 
 type ForumNotInterested struct {

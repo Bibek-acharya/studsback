@@ -57,9 +57,9 @@ func (h *Handler) ReportResource(c *gin.Context) {
 	}
 	if err := h.service.repo.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "resource_id"}, {Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"reason", "details"}),
+		DoUpdates: clause.AssignmentColumns([]string{"reason", "details", "reviewed_at"}),
 	}).Table("study_resource_reports").Create(map[string]any{
-		"resource_id": id, "user_id": userID, "reason": req.Reason, "details": details,
+		"resource_id": id, "user_id": userID, "reason": req.Reason, "details": details, "reviewed_at": nil,
 	}).Error; err != nil {
 		response.Error(c, http.StatusInternalServerError, "Could not save the report")
 		return

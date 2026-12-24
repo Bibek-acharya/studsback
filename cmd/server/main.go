@@ -56,6 +56,8 @@ import (
 	"studsphere/backend/internal/shared/storage"
 	"studsphere/backend/internal/studentdashboard"
 	"studsphere/backend/internal/studyresources"
+	"studsphere/backend/internal/superadmincalendar"
+	"studsphere/backend/internal/superadminstudents"
 	"studsphere/backend/internal/support"
 	"studsphere/backend/internal/system"
 	"studsphere/backend/internal/tools"
@@ -318,6 +320,10 @@ func main() {
 		&scholarshipprovider.ProviderVolunteer{},
 		&scholarshipprovider.VolunteerApplication{},
 		&studentdashboard.CalendarEvent{},
+		&superadmincalendar.Event{},
+		&superadminstudents.Note{},
+		&superadminstudents.Warning{},
+		&superadminstudents.Message{},
 		&studentdashboard.StudyClass{},
 		&studentdashboard.SphereInvite{},
 		&studentdashboard.Bookmark{},
@@ -1010,6 +1016,22 @@ func main() {
 	router.Use(usageTracker.Middleware())
 	analyticsHandler := analytics.NewHandler(analytics.NewService(db, usageTracker))
 	analyticsHandler.RegisterRoutes(router, authMW, middleware.RequireRole("superadmin", "super_admin"))
+	superadminCalendar := superadmincalendar.NewHandler(db, notificationSvc)
+	superadminCalendar.RegisterRoutes(router, authMW, middleware.RequireRole("superadmin", "super_admin"))
+	studentDocs := auth.NewService(auth.NewRepository(db))
+	studentDeps := superadminstudents.Deps{
+		Notifier:     notificationSvc,
+		OpenDocument: studentDocs.OpenProfileDocument,
+		EmailOff: func(id uint) bool {
+			_, global, err := notificationSvc.EffectivePreferences(notification.Ref{Type: "user", ID: id})
+			return err == nil && global.Email != nil && !*global.Email
+		},
+	}
+	if emailqueue.Queue != nil {
+		studentDeps.SendEmail = emailqueue.EnqueuePrivateEmail
+	}
+	superadminStudents := superadminstudents.NewHandler(db, studentDeps)
+	superadminStudents.RegisterRoutes(router, authMW, middleware.RequireRole("superadmin", "super_admin"))
 	analyticsHandler.RegisterPublicRoutes(router)
 
 	// NO roleMW. The admission module derives its own operator gate from
@@ -1256,6 +1278,10 @@ func main() {
 	// so it is sent once even if two servers run this loop.
 	stopCalendarReminders := studentDashboardSvc.StartReminderWorker(time.Minute)
 	defer stopCalendarReminders()
+	stopSuperadminReminders := superadminCalendar.StartReminderWorker(time.Minute)
+	stopStudentWorker := superadminStudents.StartWorker(time.Minute)
+	defer stopStudentWorker()
+	defer stopSuperadminReminders()
 
 	go coins.StartExpiryReminder(
 		expirySweeper,

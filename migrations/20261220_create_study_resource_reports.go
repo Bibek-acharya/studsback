@@ -23,6 +23,9 @@ func CreateStudyResourceReports(db *gorm.DB) error {
 	`).Error; err != nil {
 		return err
 	}
+	if err := db.Exec(`ALTER TABLE study_resource_reports ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`).Error; err != nil {
+		return err
+	}
 	logger.Info("Study resource reports migration completed")
 	return nil
 }

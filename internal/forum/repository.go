@@ -423,7 +423,7 @@ func (r *Repository) GetTrendingPosts(limit int) ([]ForumPost, error) {
 
 func (r *Repository) CreateReport(report *ForumReport) error {
 	return r.db.Where("post_id = ? AND user_id = ?", report.PostID, report.UserID).
-		Assign(ForumReport{Reasons: report.Reasons, OtherText: report.OtherText}).
+		Assign(map[string]any{"reasons": report.Reasons, "other_text": report.OtherText, "reviewed_at": nil}).
 		FirstOrCreate(report).Error
 }
 
