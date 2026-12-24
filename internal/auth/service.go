@@ -624,6 +624,9 @@ func (s *Service) GoogleLoginOrRegister(googleID, email, givenName, familyName, 
 		// student signing in with Google must not re-grant anything.
 		s.grantStarterAllowance(context.Background(), user.ID, "google_login")
 	} else {
+		if user.Status == "suspended" {
+			return nil, errors.New("Your account has been suspended. Please contact support.")
+		}
 		if user.GoogleID == nil || *user.GoogleID == "" {
 			user.GoogleID = &googleID
 		}
@@ -647,6 +650,11 @@ func (s *Service) GoogleLoginOrRegister(googleID, email, givenName, familyName, 
 			// award must not have.
 			s.awardProfile(context.Background(), user.ID)
 		}
+	}
+
+	// Password sign-in records this too; without it Google users always read "never active".
+	if err := s.repo.db.Model(&User{}).Where("id = ?", user.ID).Update("last_login_at", time.Now()).Error; err != nil {
+		log.Printf("auth: could not record sign-in for user %d: %v", user.ID, err)
 	}
 
 	token, err := utils.GenerateTokenWithClaims(utils.TokenOptions{
