@@ -35,10 +35,10 @@ func TestSamplePageCountNeverServesTheWholeDocument(t *testing.T) {
 		{0, 0},
 		{1, 0}, // a one-page document has no honest sample
 		{2, 1},
-		{3, 2},
-		{4, 3}, // the cap binds from here on
-		{5, 3},
-		{100, 3},
+		{3, 1}, // the cap binds from here on
+		{4, 1},
+		{5, 1},
+		{100, 1},
 	}
 	for _, tc := range cases {
 		if got := samplePageCount(tc.total); got != tc.want {

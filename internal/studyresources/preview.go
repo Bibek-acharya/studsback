@@ -56,9 +56,9 @@ import (
 )
 
 // PreviewSamplePages is the maximum number of pages the preview route serves.
-// Three is enough of a past paper or a notes chapter to judge it by, and few
-// enough that the withheld remainder stays worth the unlock.
-const PreviewSamplePages = 3
+// One page: enough to judge the file, and nothing a visitor can page through
+// for free; the withheld remainder is what an unlock buys.
+const PreviewSamplePages = 1
 
 // previewUnavailableCode answers the one non-404 refusal: a PDF too short to
 // sample. The frontend keys the "unlock to read it" message off this code.
