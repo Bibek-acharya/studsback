@@ -87,6 +87,7 @@ func TestStudyResourceRouteSurfaceIsExactlyThis(t *testing.T) {
 		// Inline video playback, authorized by the playback token rather than
 		// by a session. Deliberately not behind authMW — see routes.go.
 		"GET /api/v1/study-resources/:id/stream",
+		"GET /api/v1/study-resources/:id/view",
 		// The document SAMPLE: public like the metadata list, and never a path
 		// to the full bytes — it serves at most PreviewSamplePages pages and
 		// always withholds at least one (preview.go). It is the second

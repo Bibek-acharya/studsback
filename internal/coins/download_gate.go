@@ -112,6 +112,38 @@ func (g *downloadGate) AuthorizeDownload(ctx context.Context, userID uint, resou
 	return g.api.authorizeStudyResourceDownload(ctx, userID, resourceType, resourceID, title)
 }
 
+// CanView implements studyresources.ViewGate: a read-only "does this student
+// hold the whole file", with no charge, no allowance used and no journal row.
+func (g *downloadGate) CanView(ctx context.Context, userID uint, resourceType string, resourceID uint64) (bool, error) {
+	if g == nil || g.api == nil {
+		return false, studyresources.ErrGateUnconfigured
+	}
+	return g.api.canViewStudyResource(ctx, userID, resourceType, resourceID)
+}
+
+func (a *UnlockAPI) canViewStudyResource(ctx context.Context, userID uint, resourceType string, resourceID uint64) (bool, error) {
+	if a.config == nil {
+		return false, studyresources.ErrGateUnconfigured
+	}
+	cfg, err := a.config.Load()
+	if err != nil {
+		return false, studyresources.ErrGateUnconfigured
+	}
+	if !cfg.GateEnabled(resourceType) {
+		return true, nil // ungated class: the file is free
+	}
+	if userID == 0 {
+		return false, nil
+	}
+	if price, err := spendPrice(cfg, ReasonResourceUnlock, resourceType); err != nil || price <= 0 {
+		return true, nil // free class, same rule as the download gate
+	}
+	if !a.entitlementsReady() {
+		return false, studyresources.ErrGateUnconfigured
+	}
+	return a.entitlements.HasAccess(ctx, userID, resourceType, resourceID)
+}
+
 func refuse(err error) studyresources.DownloadDecision {
 	refusal := studyresources.NewGateErrorRefusal(err)
 	return studyresources.DownloadDecision{Allowed: false, Refusal: refusal}
