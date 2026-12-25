@@ -42,6 +42,7 @@ func toUniversityResponse(uni University, colleges []College) UniversityResponse
 	}
 
 	return UniversityResponse{
+		UpdatedAt:       uni.UpdatedAt,
 		ID:              uni.ID,
 		Name:            uni.Name,
 		Logo:            uni.Logo,

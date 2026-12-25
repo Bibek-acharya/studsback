@@ -2,6 +2,7 @@ package scholarship
 
 import (
 	"net/http"
+	"studsphere/backend/internal/shared/middleware"
 
 	"studsphere/backend/internal/shared/response"
 
@@ -22,7 +23,7 @@ func RegisterRoutes(r *gin.Engine, authMW gin.HandlerFunc, h *Handler) {
 			education.GET("/scholarships/:id/similar", h.GetSimilarScholarships)
 			education.GET("/scholarships/:id/exam-centers", h.GetAvailableExamCenters)
 			education.POST("/scholarships/:id/apply", h.ApplyScholarship)
-			education.POST("/scholarships/recommend", h.RecommendScholarships)
+			education.POST("/scholarships/recommend", middleware.OptionalAuth(), h.RecommendScholarships)
 		}
 
 		public := v1.Group("")

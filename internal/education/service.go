@@ -1985,15 +1985,17 @@ func (s *Service) CreateNewsAdmin(req CreateNewsRequest) (*AdminNewsResponse, er
 		return nil, err
 	}
 
-	s.systemSvc.CreatePublicNotification(
-		"New News: "+news.Title,
-		news.Excerpt,
-		"news",
-		fmt.Sprintf("/news/%d", news.ID),
-		"fa-newspaper",
-		"text-blue-600",
-		"bg-blue-100",
-	)
+	if news.Published {
+		s.systemSvc.CreatePublicNotification(
+			"New News: "+news.Title,
+			news.Excerpt,
+			"news",
+			fmt.Sprintf("/news/%d", news.ID),
+			"fa-newspaper",
+			"text-blue-600",
+			"bg-blue-100",
+		)
+	}
 
 	resp := buildAdminNewsResponse(news)
 	return &resp, nil

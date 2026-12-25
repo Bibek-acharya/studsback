@@ -225,6 +225,14 @@ func (r *Repository) FindAllProgramsByInstitution(instID uint) ([]InstitutionPro
 	return programs, err
 }
 
+func (r *Repository) FindActiveProgramNames(instID uint) ([]string, error) {
+	var names []string
+	err := r.db.Model(&InstitutionProgram{}).
+		Where("institution_id = ? AND status = ?", instID, "active").
+		Order("name").Pluck("name", &names).Error
+	return names, err
+}
+
 func (r *Repository) FindProgramByGlobalCourse(institutionID, globalCourseID uint) (*InstitutionProgram, error) {
 	var program InstitutionProgram
 	err := r.db.Where("institution_id = ? AND global_course_id = ? AND status = ? AND deleted_at IS NULL",

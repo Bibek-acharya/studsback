@@ -2,6 +2,7 @@ package education
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -495,6 +496,18 @@ func (r *Repository) FindCollegesByIDs(ids []uint) ([]College, error) {
 	return colleges, err
 }
 
+// newsCategoryAliases maps a filter label to the stored values it covers. Keep in
+// step with mapNewsToUiCategory in the frontend's NewsTab.
+var newsCategoryAliases = map[string][]string{
+	"admission":    {"admission", "academic", "academics"},
+	"scholarship":  {"scholarship"},
+	"exams":        {"exam", "exams", "tech"},
+	"news":         {"news", "announcement", "announcements"},
+	"notice":       {"notice", "policy", "press-release", "update"},
+	"events":       {"event", "events", "sports"},
+	"achievements": {"achievement", "achievements"},
+}
+
 func (r *Repository) FindNewsFiltered(page, limit int, category, search, sort string, universityID *uint) ([]News, int64, error) {
 	var err error
 
@@ -506,10 +519,21 @@ func (r *Repository) FindNewsFiltered(page, limit int, category, search, sort st
 	}
 	offset := (page - 1) * limit
 
-	query := r.db.Model(&News{})
+	query := r.db.Model(&News{}).Where("published = true")
 
 	if category != "" {
-		query = query.Where("category = ?", category)
+		key := strings.ToLower(category)
+		if key == "others" {
+			var known []string
+			for _, values := range newsCategoryAliases {
+				known = append(known, values...)
+			}
+			query = query.Where("LOWER(COALESCE(category, '')) NOT IN ?", known)
+		} else if values, ok := newsCategoryAliases[key]; ok {
+			query = query.Where("LOWER(category) IN ?", values)
+		} else {
+			query = query.Where("LOWER(category) = ?", key)
+		}
 	}
 	if search != "" {
 		query = query.Where("title ILIKE ? OR excerpt ILIKE ?", "%"+search+"%", "%"+search+"%")
@@ -523,9 +547,10 @@ func (r *Repository) FindNewsFiltered(page, limit int, category, search, sort st
 		return nil, 0, err
 	}
 
-	orderClause := "created_at desc"
+	// id breaks ties so a row cannot repeat or vanish between pages.
+	orderClause := "created_at desc, id desc"
 	if sort == "oldest" {
-		orderClause = "created_at asc"
+		orderClause = "created_at asc, id asc"
 	} else if sort == "popular" {
 		orderClause = "view_count desc"
 	}
@@ -551,6 +576,7 @@ func (r *Repository) GetNewsFilterCounts() (*NewsFilterCounts, error) {
 	}
 
 	r.db.Model(&News{}).
+		Where("published = true").
 		Select("category, COUNT(*) as count").
 		Group("category").
 		Scan(&results)
@@ -559,14 +585,14 @@ func (r *Repository) GetNewsFilterCounts() (*NewsFilterCounts, error) {
 		counts.CategoryCounts[res.Category] = res.Count
 	}
 
-	r.db.Model(&News{}).Count(&counts.Total)
+	r.db.Model(&News{}).Where("published = true").Count(&counts.Total)
 
 	return counts, nil
 }
 
 func (r *Repository) FindNewsByID(id string) (*News, error) {
 	var news News
-	err := r.db.First(&news, id).Error
+	err := r.db.Where("published = true").First(&news, id).Error
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +601,7 @@ func (r *Repository) FindNewsByID(id string) (*News, error) {
 
 func (r *Repository) FindNewsBySlug(slug string) (*News, error) {
 	var news News
-	err := r.db.Where("slug = ?", slug).First(&news).Error
+	err := r.db.Where("slug = ? AND published = true", slug).First(&news).Error
 	return &news, err
 }
 
@@ -959,7 +985,18 @@ func (r *Repository) FindAllNewsAdmin(page, limit int, category, search string, 
 }
 
 func (r *Repository) CreateNews(news *News) error {
-	return r.db.Create(news).Error
+	draft := !news.Published
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(news).Error; err != nil {
+			return err
+		}
+		if !draft {
+			return nil
+		}
+		// GORM drops false on insert, so the column's default:true wins.
+		news.Published = false
+		return tx.Model(news).Update("published", false).Error
+	})
 }
 
 func (r *Repository) FindNewsByIDAdmin(id string) (*News, error) {

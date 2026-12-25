@@ -2706,7 +2706,15 @@ func (s *Service) GetSponsoredInstitutions(universityID uint) ([]PublicInstituti
 	if err != nil {
 		return nil, err
 	}
-	return toPublicResponses(users), nil
+	results := toPublicResponses(users)
+	// One query per college is fine: the repository caps sponsored colleges at 10.
+	for i := range results {
+		results[i].Programs, err = s.repo.FindActiveProgramNames(results[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
 }
 
 func (s *Service) GetInstitutionsByUniversity(universityID uint) ([]PublicInstitutionResponse, error) {

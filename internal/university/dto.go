@@ -1,6 +1,9 @@
 package university
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 type CreateUniversityRequest struct {
 	Name           string      `json:"name" binding:"required"`
@@ -85,6 +88,7 @@ type UpdateUniversityRequest struct {
 }
 
 type UniversityResponse struct {
+	UpdatedAt       time.Time `json:"updated_at"`
 	ID              uint     `json:"id"`
 	Name            string   `json:"name"`
 	Logo            string   `json:"logo"`

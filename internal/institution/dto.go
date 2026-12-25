@@ -981,6 +981,7 @@ type PublicInstitutionResponse struct {
 	Type                     string  `json:"type"`
 	Rating                   float64 `json:"rating"`
 	ReviewCount              int64   `json:"review_count"`
+	Programs                 []string `json:"programs,omitempty"`
 }
 
 type PublicInstitutionDetailResponse struct {
