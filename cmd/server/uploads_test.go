@@ -120,3 +120,20 @@ func TestUploadsGateDoesNotAffectDocumentDownloadContract(t *testing.T) {
 		t.Fatal("video objects must live under the private prefix")
 	}
 }
+
+// Images are cached by the browser only; documents are never marked cacheable.
+func TestUploadsCacheHeaders(t *testing.T) {
+	for contentType, want := range map[string]string{
+		"image/png":       "private, max-age=604800",
+		"application/pdf": "",
+	} {
+		r := uploadsRouter(func(key string) (io.Reader, *storage.ObjectInfo, error) {
+			return bytes.NewReader([]byte("x")), &storage.ObjectInfo{Key: key, ContentType: contentType, Size: 1}, nil
+		})
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/news/a", nil))
+		if got := rec.Header().Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control = %q, want %q", contentType, got, want)
+		}
+	}
+}

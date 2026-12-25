@@ -196,6 +196,12 @@ func newUploadsHandler(fetch objectFetcher) gin.HandlerFunc {
 		if idx := strings.LastIndex(objectKey, "/"); idx >= 0 {
 			filename = objectKey[idx+1:]
 		}
+		// Images are stored under unique names, so browsers may keep them. `private`
+		// because some are a user's own upload; documents are not cached at all.
+		if strings.HasPrefix(contentType, "image/") {
+			c.Header("Cache-Control", "private, max-age=604800")
+		}
+
 		if c.Query("dl") == "1" {
 			c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 		}
