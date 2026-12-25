@@ -1173,147 +1173,86 @@ func (r *Repository) FindEntranceByID(id uint) (*InstitutionEntrance, error) {
 	return &entrance, nil
 }
 
+// One card per registered institution (its newest page), plus one per page that
+// superadmin published without linking an account (institution_id = 0).
 func (r *Repository) FindPublishedAdmissionInstitutions(page, limit int, level, search string, provinces, districts, locals, types []string, sortBy string) ([]map[string]interface{}, int64, error) {
 	var total int64
 	var results []map[string]interface{}
 
-	subQuery := `SELECT DISTINCT ap.institution_id FROM admission_pages ap WHERE ap.status = 'published' AND ap.deleted_at IS NULL`
+	levelCondition := ""
 	args := []interface{}{}
 	if level != "" {
-		subQuery += ` AND ap.data->'overview_data'->>'level' = ?`
+		levelCondition = ` AND data->'overview_data'->>'level' = ?`
 		args = append(args, level)
 	}
 
-	// Build WHERE conditions for institution_users
-	whereConditions := []string{"iu.id IN (" + subQuery + ")", "iu.deleted_at IS NULL"}
+	listing := `WITH latest AS (
+			SELECT DISTINCT ON (institution_id, CASE WHEN institution_id = 0 THEN id END) *
+			FROM admission_pages
+			WHERE status = 'published' AND deleted_at IS NULL` + levelCondition + `
+			ORDER BY institution_id, CASE WHEN institution_id = 0 THEN id END, published_at DESC
+		), listing AS (
+			SELECT
+				COALESCE(iu.id, 0) AS id,
+				COALESCE(iu.institution_name, NULLIF(ap.data->>'institution_name', ''), ap.title) AS name,
+				COALESCE(iu.logo_url, '') AS image_url,
+				CASE WHEN iu.id IS NULL THEN COALESCE(ap.data->>'institution_location', '')
+					ELSE COALESCE(iu.province, '') || CASE WHEN iu.district IS NOT NULL AND iu.district != '' THEN ', ' || iu.district ELSE '' END
+				END AS location,
+				COALESCE(iu.organization_type, 'College') AS type,
+				0.0 AS rating,
+				COALESCE(iu.website_url, ap.data->>'institution_link', '') AS website,
+				COALESCE(iu.affiliation, '') AS affiliation,
+				COALESCE(iu.verified, false) AS verified,
+				ap.id AS admission_page_id,
+				COALESCE(ap.data->'overview_data'->>'heroBanner', '') AS hero_banner,
+				COALESCE(
+					(SELECT json_agg(json_build_object('title', pg->>'title', 'admissionStatus', pg->>'admissionStatus'))::jsonb
+						FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ap.data->'programs_data') = 'array' THEN ap.data->'programs_data' ELSE '[]'::jsonb END) AS pg),
+					'[]'::jsonb
+				) AS featured_programs,
+				iu.province, iu.district, iu.organization_type, iu.profile_data,
+				ap.published_at
+			FROM latest ap
+			LEFT JOIN institution_users iu ON iu.id = ap.institution_id AND iu.deleted_at IS NULL
+			WHERE ap.institution_id = 0 OR iu.id IS NOT NULL
+		) `
 
+	conditions := []string{"TRUE"}
 	if search != "" {
-		whereConditions = append(whereConditions, "iu.institution_name ILIKE ?")
+		conditions = append(conditions, "name ILIKE ?")
 		args = append(args, "%"+search+"%")
 	}
-
 	if len(provinces) > 0 {
-		placeholders := ""
-		for i, p := range provinces {
-			if i > 0 {
-				placeholders += ","
-			}
-			placeholders += "?"
-			args = append(args, p)
-		}
-		whereConditions = append(whereConditions, "iu.province IN ("+placeholders+")")
+		conditions = append(conditions, "province IN ?")
+		args = append(args, provinces)
 	}
-
 	if len(districts) > 0 {
-		placeholders := ""
-		for i, d := range districts {
-			if i > 0 {
-				placeholders += ","
-			}
-			placeholders += "?"
-			args = append(args, d)
-		}
-		whereConditions = append(whereConditions, "iu.district IN ("+placeholders+")")
+		conditions = append(conditions, "district IN ?")
+		args = append(args, districts)
 	}
-
 	if len(locals) > 0 {
 		// locality is stored in profile_data JSONB as 'location' or 'local_body'
-		localConditions := ""
-		for i, l := range locals {
-			if i > 0 {
-				localConditions += " OR "
-			}
-			localConditions += "iu.profile_data->>'location' = ? OR iu.profile_data->>'local_body' = ?"
-			args = append(args, l, l)
-		}
-		whereConditions = append(whereConditions, "("+localConditions+")")
+		conditions = append(conditions, "(profile_data->>'location' IN ? OR profile_data->>'local_body' IN ?)")
+		args = append(args, locals, locals)
 	}
-
 	if len(types) > 0 {
-		placeholders := ""
-		for i, t := range types {
-			if i > 0 {
-				placeholders += ","
-			}
-			placeholders += "?"
-			args = append(args, t)
-		}
-		whereConditions = append(whereConditions, "iu.organization_type IN ("+placeholders+")")
+		conditions = append(conditions, "organization_type IN ?")
+		args = append(args, types)
 	}
+	from := "FROM listing WHERE " + strings.Join(conditions, " AND ")
 
-	whereClause := ""
-	for i, cond := range whereConditions {
-		if i == 0 {
-			whereClause += "WHERE " + cond
-		} else {
-			whereClause += " AND " + cond
-		}
-	}
-
-	// Count institutions with published admissions
-	countQuery := `SELECT COUNT(*) FROM institution_users iu ` + whereClause
-
-	if err := r.db.Raw(countQuery, args...).Scan(&total).Error; err != nil {
+	if err := r.db.Raw(listing+"SELECT COUNT(*) "+from, args...).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	offset := (page - 1) * limit
-
-	// Build admission_page_id subquery
-	apIDSubQuery := `(SELECT ap.id FROM admission_pages ap
-		WHERE ap.institution_id = iu.id AND ap.status = 'published' AND ap.deleted_at IS NULL`
-	apIDArgs := []interface{}{}
-	if level != "" {
-		apIDSubQuery += ` AND ap.level = ?`
-		apIDArgs = append(apIDArgs, level)
-	}
-	apIDSubQuery += ` ORDER BY ap.published_at DESC LIMIT 1)`
-
-	// Build ORDER BY
-	orderBy := "(SELECT MAX(ap2.published_at) FROM admission_pages ap2 WHERE ap2.institution_id = iu.id AND ap2.status = 'published') DESC"
+	orderBy := "published_at DESC, admission_page_id DESC"
 	if sortBy == "name" {
-		orderBy = "iu.institution_name ASC"
-	} else if sortBy == "newest" {
-		orderBy = "(SELECT MAX(ap2.published_at) FROM admission_pages ap2 WHERE ap2.institution_id = iu.id AND ap2.status = 'published') DESC"
+		orderBy = "name ASC, admission_page_id DESC"
 	}
-
-	dataQuery := `SELECT 
-		iu.id,
-		iu.institution_name AS name,
-		COALESCE(iu.logo_url, '') AS image_url,
-		COALESCE(iu.province, '') || CASE WHEN iu.district IS NOT NULL AND iu.district != '' THEN ', ' || iu.district ELSE '' END AS location,
-		COALESCE(iu.organization_type, 'College') AS type,
-		0.0 AS rating,
-		COALESCE(iu.website_url, '') AS website,
-		COALESCE(iu.affiliation, '') AS affiliation,
-		COALESCE(iu.verified, false) AS verified,
-		` + apIDSubQuery + ` AS admission_page_id,
-		COALESCE(
-			(SELECT ap.data->'overview_data'->>'heroBanner' FROM admission_pages ap
-				WHERE ap.institution_id = iu.id AND ap.status = 'published' AND ap.deleted_at IS NULL
-				ORDER BY ap.published_at DESC LIMIT 1
-			),
-			''
-		) AS hero_banner,
-		COALESCE(
-			(SELECT json_agg(json_build_object('title', pg->>'title', 'admissionStatus', pg->>'admissionStatus'))::jsonb FROM (
-				SELECT jsonb_array_elements(sub.pd) AS pg
-				FROM (SELECT ap.data->'programs_data' AS pd FROM admission_pages ap
-					WHERE ap.institution_id = iu.id AND ap.status = 'published' AND ap.deleted_at IS NULL
-					ORDER BY ap.published_at DESC LIMIT 1
-				) sub
-			) sub2),
-			'[]'::jsonb
-		) AS featured_programs
-		FROM institution_users iu
-		` + whereClause + `
-		ORDER BY ` + orderBy + `
-		OFFSET ? LIMIT ?`
-
-	dataArgs := append(args, apIDArgs...)
-	dataArgs = append(dataArgs, offset, limit)
-
-	if err := r.db.Raw(dataQuery, dataArgs...).Scan(&results).Error; err != nil {
+	dataQuery := listing + `SELECT id, name, image_url, location, type, rating, website, affiliation, verified, admission_page_id, hero_banner, featured_programs ` +
+		from + ` ORDER BY ` + orderBy + ` OFFSET ? LIMIT ?`
+	if err := r.db.Raw(dataQuery, append(args, (page-1)*limit, limit)...).Scan(&results).Error; err != nil {
 		return nil, 0, err
 	}
 

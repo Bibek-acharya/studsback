@@ -2344,8 +2344,13 @@ func (s *Service) GetPublishedAdmissionByPageID(pageID uint) (*PublishedAdmissio
 		}
 		college.FeaturedPrograms = featuredPrograms
 	}
-	pCount, _ := s.repo.CountProgramsByInstitution(instID)
-	college.Programs = int(pCount)
+	if instID == 0 {
+		// Unlinked page: the institution exists only as what superadmin typed.
+		college = standaloneAdmissionInstitution(admissionPage)
+	} else {
+		pCount, _ := s.repo.CountProgramsByInstitution(instID)
+		college.Programs = int(pCount)
+	}
 
 	var data json.RawMessage
 	if admissionPage.Data != nil {
@@ -2365,6 +2370,24 @@ func (s *Service) GetPublishedAdmissionByPageID(pageID uint) (*PublishedAdmissio
 		UpdatedAt:   admissionPage.UpdatedAt.Format(time.RFC3339),
 		PublishedAt: publishedAt,
 	}, nil
+}
+
+func standaloneAdmissionInstitution(p *AdmissionPage) *PublishedAdmissionInstitutionItem {
+	var d struct {
+		Name     string `json:"institution_name"`
+		Location string `json:"institution_location"`
+		Link     string `json:"institution_link"`
+	}
+	if p.Data != nil {
+		_ = json.Unmarshal([]byte(*p.Data), &d) // bad JSON leaves the title fallback
+	}
+	if d.Name == "" {
+		d.Name = p.Title
+	}
+	return &PublishedAdmissionInstitutionItem{
+		AdmissionPageID: p.ID, Name: d.Name, Location: d.Location, Website: d.Link, Type: "College",
+		FeaturedPrograms: []FeaturedProgramItem{},
+	}
 }
 
 func getInt64(m map[string]interface{}, key string) int64 {
