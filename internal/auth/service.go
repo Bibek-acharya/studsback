@@ -555,6 +555,9 @@ func downloadAndSavePicture(url string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("picture download: %s", resp.Status)
+	}
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -635,6 +638,10 @@ func (s *Service) GoogleLoginOrRegister(googleID, email, givenName, familyName, 
 
 	if user.ImageURL == "" || !strings.HasPrefix(user.ImageURL, "/uploads/") {
 		localPic, _ := downloadAndSavePicture(picture)
+		if localPic == "" && user.ImageURL == "" {
+			// Keep Google's URL rather than no picture; the next sign-in retries.
+			localPic = picture
+		}
 		if localPic != "" {
 			user.ImageURL = localPic
 			s.repo.SaveUser(user)
