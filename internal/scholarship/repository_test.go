@@ -65,11 +65,14 @@ func TestCreateProviderApplication_PersistsFullFormData(t *testing.T) {
 			personal_statement TEXT,
 			stream TEXT,
 			exam_center TEXT,
+			roll_number TEXT,
+			scholarship_application_id INTEGER,
+			deleted_at DATETIME,
 			gpa REAL,
 			created_at DATETIME,
 			updated_at DATETIME
 		);
-	`); err != nil {
+	`).Error; err != nil {
 		t.Fatalf("create provider_applications table: %v", err)
 	}
 
