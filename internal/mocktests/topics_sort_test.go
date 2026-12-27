@@ -133,7 +133,7 @@ func TestMockTestFacetsValidateFilterAndCount(t *testing.T) {
 		t.Errorf("unknown bucket = %d, want 0", got)
 	}
 
-	options, err := NewRepository(db).FacetOptions()
+	options, err := NewRepository(db).FacetOptions(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

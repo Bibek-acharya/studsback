@@ -154,14 +154,23 @@ var facetColumns = []string{"level", "faculty", "subject", "board", "test_type",
 
 // FacetOptions counts the options for every facet over the published tests.
 // Counts ignore the other active filters: it is the catalogue's vocabulary,
-// which stays stable while a student narrows.
-func (r *Repository) FacetOptions() (map[string][]FacetOption, error) {
+// which stays stable while a student narrows. The one exception is Subject,
+// which follows the chosen levels and faculties.
+func (r *Repository) FacetOptions(levels, faculties []string) (map[string][]FacetOption, error) {
 	out := make(map[string][]FacetOption, len(facetColumns))
 	for _, column := range facetColumns {
 		var rows []FacetOption
-		err := r.db.Model(&MockTest{}).
-			Where("is_published = ?", true).Where(column + " <> ''").
-			Select(column + " AS value, COUNT(*) AS count").Group(column).
+		q := r.db.Model(&MockTest{}).
+			Where("is_published = ?", true).Where(column + " <> ''")
+		if column == "subject" {
+			if len(levels) > 0 {
+				q = q.Where("LOWER(level) IN ?", catalog.Lower(levels))
+			}
+			if len(faculties) > 0 {
+				q = q.Where("LOWER(faculty) IN ?", catalog.Lower(faculties))
+			}
+		}
+		err := q.Select(column + " AS value, COUNT(*) AS count").Group(column).
 			Scan(&rows).Error
 		if err != nil {
 			return nil, err

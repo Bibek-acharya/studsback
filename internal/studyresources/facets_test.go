@@ -172,3 +172,12 @@ func TestMinRatingAndRatingSort(t *testing.T) {
 		t.Fatalf("rating sort: %s %s", got[0].Title, got[1].Title)
 	}
 }
+
+func TestVideoLengthBucketsUseDurationSeconds(t *testing.T) {
+	repo := seedFacetResources(t)
+	repo.db.Model(&StudyResource{}).Where("title = ?", "A").Update("duration_seconds", 600)
+	got, _, err := repo.FindAll(ResourceFilters{PublishedOnly: true, Facets: FacetFilters{Durations: []string{"under-15"}}}, 1, 20)
+	if err != nil || len(got) != 1 || got[0].Title != "A" {
+		t.Fatalf("under 15 min: %v %v", titles(got), err)
+	}
+}

@@ -38,7 +38,7 @@ func (h *Handler) WithPaperGate(gate PaperGate) *Handler {
 // ListFacets handles GET /api/v1/mock-tests/facets: the option lists and counts
 // behind the filter panel, over the published tests.
 func (h *Handler) ListFacets(c *gin.Context) {
-	options, err := h.service.FacetOptions()
+	options, err := h.service.FacetOptions(FacetFiltersFromQuery(c).Levels, FacetFiltersFromQuery(c).Faculties)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to fetch filter options")
 		return

@@ -234,6 +234,12 @@ func applyFacetFilters(q *gorm.DB, f FacetFilters) *gorm.DB {
 		var clauses []string
 		for _, bucket := range f.Durations {
 			switch bucket {
+			case "under-15":
+				clauses = append(clauses, "(duration_seconds > 0 AND duration_seconds < 900)")
+			case "15-45":
+				clauses = append(clauses, "(duration_seconds BETWEEN 900 AND 2700)")
+			case "over-45":
+				clauses = append(clauses, "duration_seconds > 2700")
 			case "under-60":
 				clauses = append(clauses, "(exam_minutes > 0 AND exam_minutes < 60)")
 			case "60-90":
@@ -373,6 +379,9 @@ func (r *Repository) FacetOptions(resourceType string, narrow FacetFilters) (map
 		{"under-60", "exam_minutes > 0 AND exam_minutes < 60"},
 		{"60-90", "exam_minutes BETWEEN 60 AND 90"},
 		{"over-90", "exam_minutes > 90"},
+		{"under-15", "duration_seconds > 0 AND duration_seconds < 900"},
+		{"15-45", "duration_seconds BETWEEN 900 AND 2700"},
+		{"over-45", "duration_seconds > 2700"},
 	} {
 		var n int64
 		if err := base().Where(b.where).Count(&n).Error; err != nil {

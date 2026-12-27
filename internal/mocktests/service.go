@@ -80,8 +80,8 @@ func (s *Service) GetTests(filters TestFilters, page, limit int) ([]PublicMockTe
 }
 
 // FacetOptions returns the filter-panel vocabulary with counts.
-func (s *Service) FacetOptions() (map[string][]FacetOption, error) {
-	return s.repo.FacetOptions()
+func (s *Service) FacetOptions(levels, faculties []string) (map[string][]FacetOption, error) {
+	return s.repo.FacetOptions(levels, faculties)
 }
 
 // GetAdminTests returns the admin list projection, including drafts.
