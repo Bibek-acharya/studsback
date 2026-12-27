@@ -426,7 +426,7 @@ type fakeCatalogueLister struct {
 
 func (f fakeCatalogueLister) ListCatalogue(_ context.Context, _ CatalogueFilters, _, _ int) ([]CatalogueItem, int64, error) {
 	if f.err != nil {
-		return nil, int64(len(nil)), f.err
+		return nil, 0, f.err
 	}
 	return f.items, int64(len(f.items)), nil
 }

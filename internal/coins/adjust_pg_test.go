@@ -261,3 +261,33 @@ func TestAnInventedAdjustmentReasonIsRefused(t *testing.T) {
 		t.Error("an invented reason code was accepted")
 	}
 }
+
+// A credit that shows in the balance must also be spendable, and a debit must take
+// the same coins out of the lots that spending draws on.
+func TestAdjustedCoinsAreSpendable(t *testing.T) {
+	env := newSupportEnv(t)
+	ctx := context.Background()
+	const student = 4242
+	adjust := func(amount int64, key string) {
+		t.Helper()
+		if _, err := env.ledger.Adjust(ctx, AdjustRequest{
+			UserID: student, Amount: amount, Reason: AdjustGoodwill,
+			CreatedBy: "admin:7", IdempotencyKey: key,
+		}); err != nil {
+			t.Fatalf("adjust %d: %v", amount, err)
+		}
+	}
+	adjust(100, "credit")
+	adjust(-30, "debit")
+
+	paper := uint64(1)
+	if _, err := env.ledger.Spend(ctx, SpendRequest{
+		UserID: student, ReasonCode: ReasonResourceUnlock, RefType: RefMockTest, RefID: &paper,
+		IdempotencyKey: "spend-adjusted", CreatedBy: "test",
+	}); err != nil {
+		t.Fatalf("spending adjusted coins: %v", err)
+	}
+	if got := env.available(t, student); got != 10 {
+		t.Errorf("available = %d, want 10", got)
+	}
+}

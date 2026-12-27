@@ -133,6 +133,14 @@ func (l *Ledger) Adjust(ctx context.Context, req AdjustRequest) (AdjustResult, e
 		return AdjustResult{}, ErrNoDatabase
 	}
 
+	if l.config == nil {
+		return AdjustResult{}, ErrNoDatabase
+	}
+	cfg, err := l.config.Load()
+	if err != nil {
+		return AdjustResult{}, err
+	}
+
 	now := l.now().UTC()
 	fp := fingerprint(
 		EntryAdjust, req.Reason, strconv.FormatUint(uint64(req.UserID), 10),
@@ -140,7 +148,7 @@ func (l *Ledger) Adjust(ctx context.Context, req AdjustRequest) (AdjustResult, e
 	)
 
 	var result AdjustResult
-	err := l.repo.InUserTx(ctx, req.UserID, func(tx *TxContext) error {
+	err = l.repo.InUserTx(ctx, req.UserID, func(tx *TxContext) error {
 		accountID, err := tx.EnsureUserAccount(req.UserID, BucketEarned)
 		if err != nil {
 			return err
@@ -180,18 +188,49 @@ func (l *Ledger) Adjust(ctx context.Context, req AdjustRequest) (AdjustResult, e
 			return replayAdjust(tx, req, fp, &result)
 		}
 
-		// Two legs, and the faucet always takes the other side. A correction that
-		// credited a student without debiting the faucet would be the platform
-		// creating value with no journal entry anywhere else, which is precisely
-		// what "no arbitrary minting" means.
-		if err := tx.InsertPostings(journal.ID, []PostingLeg{
-			{Seq: 1, AccountID: accountID, Amount: req.Amount},
-			{Seq: 2, AccountID: faucet, Amount: -req.Amount},
-		}); err != nil {
-			return err
-		}
-		if err := tx.ApplyPosted(map[uint]int64{accountID: req.Amount, faucet: -req.Amount}, journal.ID); err != nil {
-			return err
+		// The faucet always takes the other side: a credit without that leg would be
+		// the platform creating value, which is what "no arbitrary minting" forbids.
+		//
+		// Lots move with the balance. Spend draws on lots, so a credit without one
+		// shows in the wallet and cannot be spent.
+		if req.Amount > 0 {
+			if err := tx.InsertPostings(journal.ID, []PostingLeg{
+				{Seq: 1, AccountID: accountID, Amount: req.Amount},
+				{Seq: 2, AccountID: faucet, Amount: -req.Amount},
+			}); err != nil {
+				return err
+			}
+			if err := tx.ApplyPosted(map[uint]int64{accountID: req.Amount, faucet: -req.Amount}, journal.ID); err != nil {
+				return err
+			}
+			expiresAt := now.AddDate(0, 0, int(cfg.Expiry.EarnedDays))
+			if err := tx.CreateLot(&CoinLot{
+				AccountID: accountID,
+				JournalID: journal.ID,
+				Bucket:    BucketEarned,
+				Granted:   req.Amount,
+				ExpiresAt: &expiresAt,
+				CreatedAt: now,
+			}); err != nil {
+				return err
+			}
+		} else {
+			lots, err := tx.OpenLots([]uint{accountID}, now)
+			if err != nil {
+				return err
+			}
+			alloc, err := AllocateFEFO(lots, -req.Amount, now)
+			if err != nil {
+				return err
+			}
+			byID := indexLots(lots)
+			legs, _ := postingSpend(alloc, byID, faucet)
+			if err := tx.InsertPostings(journal.ID, legs); err != nil {
+				return err
+			}
+			if err := applySpendDeltas(tx, alloc, byID, faucet, journal.ID); err != nil {
+				return err
+			}
 		}
 		available, err := availableForUser(tx, req.UserID)
 		if err != nil {
