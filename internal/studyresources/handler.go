@@ -100,7 +100,7 @@ func gateClassFor(resource *StudyResource) string {
 // catalogue (/access) is a different handler and the panel must offer the same
 // options to both. Published rows only, so a draft never surfaces as an option.
 func (h *Handler) ListFacets(c *gin.Context) {
-	options, err := h.service.FacetOptions(c.Query("type"))
+	options, err := h.service.FacetOptions(c.Query("type"), FacetFiltersFromQuery(c))
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to fetch filter options")
 		return

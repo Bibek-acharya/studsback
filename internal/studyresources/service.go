@@ -171,8 +171,8 @@ func (s *Service) DistinctFacets() ([]string, []string, error) {
 }
 
 // FacetOptions returns the filter-panel vocabulary for one collection type.
-func (s *Service) FacetOptions(resourceType string) (map[string][]FacetOption, error) {
-	return s.repo.FacetOptions(resourceType)
+func (s *Service) FacetOptions(resourceType string, narrow FacetFilters) (map[string][]FacetOption, error) {
+	return s.repo.FacetOptions(resourceType, narrow)
 }
 
 func (s *Service) DeleteResource(id uint) error {

@@ -297,8 +297,9 @@ var facetColumns = []string{
 // FacetOptions counts the options for every facet over the published rows of
 // one type ("" for all). Counts ignore the other active filters on purpose: it
 // is the catalogue's vocabulary, which stays stable while a student narrows.
+// The one exception is Subject, which follows narrow's levels and faculties.
 // Level and Faculty keep their teaching order; the rest are by count.
-func (r *Repository) FacetOptions(resourceType string) (map[string][]FacetOption, error) {
+func (r *Repository) FacetOptions(resourceType string, narrow FacetFilters) (map[string][]FacetOption, error) {
 	out := make(map[string][]FacetOption, len(facetColumns))
 	for _, column := range facetColumns {
 		q := r.db.Model(&StudyResource{}).Where("is_published = ?", true).Where(column + " <> ''")
@@ -306,6 +307,9 @@ func (r *Repository) FacetOptions(resourceType string) (map[string][]FacetOption
 			if matches := r.resolveTypeFilter(resourceType); len(matches) > 0 {
 				q = q.Where("resource_type IN ?", matches)
 			}
+		}
+		if column == "subject" {
+			q = applyFacetFilters(q, FacetFilters{Levels: narrow.Levels, Faculties: narrow.Faculties})
 		}
 		var rows []FacetOption
 		if err := q.Select(column + " AS value, COUNT(*) AS count").Group(column).Scan(&rows).Error; err != nil {

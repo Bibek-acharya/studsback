@@ -103,7 +103,7 @@ func TestFacetSortAndHostileValue(t *testing.T) {
 
 func TestFacetOptionsCountPublishedRowsOfOneType(t *testing.T) {
 	repo := seedFacetResources(t)
-	options, err := repo.FacetOptions("Study Notes")
+	options, err := repo.FacetOptions("Study Notes", FacetFilters{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +116,20 @@ func TestFacetOptionsCountPublishedRowsOfOneType(t *testing.T) {
 		if o.Value == "Chemistry" {
 			t.Error("a subject from another collection leaked into the options")
 		}
+	}
+}
+
+func TestFacetOptionsNarrowOnlySubjects(t *testing.T) {
+	repo := seedFacetResources(t)
+	options, err := repo.FacetOptions("Study Notes", FacetFilters{Levels: []string{"Bachelor"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(options["subject"]) != 1 {
+		t.Errorf("subjects = %+v, want only the Bachelor one", options["subject"])
+	}
+	if len(options["level"]) != 2 {
+		t.Errorf("levels = %+v, want them all", options["level"])
 	}
 }
 
