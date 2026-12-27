@@ -53,11 +53,11 @@ func NewCatalogueLister(svc *studyresources.Service) CatalogueLister {
 // logic happens to expose.
 func (c studyresourcesCatalogue) ListCatalogue(
 	ctx context.Context, filters CatalogueFilters, page, limit int,
-) ([]CatalogueItem, error) {
+) ([]CatalogueItem, int64, error) {
 	if c.svc == nil {
-		return nil, ErrNoDatabase
+		return nil, 0, ErrNoDatabase
 	}
-	resources, _, err := c.svc.GetResources(
+	resources, total, err := c.svc.GetResources(
 		studyresources.ResourceFilters{
 			PublishedOnly: true,
 			Type:          filters.Type,
@@ -69,13 +69,13 @@ func (c studyresourcesCatalogue) ListCatalogue(
 		page, limit,
 	)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]CatalogueItem, 0, len(resources))
 	for _, r := range resources {
 		out = append(out, newCatalogueItem(r))
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // newCatalogueItem maps one catalogue row onto an annotated-catalogue item.

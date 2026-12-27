@@ -218,7 +218,7 @@ func catalogueFiltersFromQuery(c *gin.Context) CatalogueFilters {
 // type — but a port keeps the annotation logic testable and lets main.go own the
 // mapping, which is where the dependency between the two modules is visible.
 type CatalogueLister interface {
-	ListCatalogue(ctx context.Context, filters CatalogueFilters, page, limit int) ([]CatalogueItem, error)
+	ListCatalogue(ctx context.Context, filters CatalogueFilters, page, limit int) ([]CatalogueItem, int64, error)
 }
 
 // AnnotatedCatalogueItem is one item with its block attached, or without.
@@ -401,7 +401,7 @@ func (a *CatalogueAccessAPI) Access(c *gin.Context) {
 	page := queryInt(c, "page", 1)
 	limit := queryInt(c, "limit", 20)
 
-	items, err := a.lister.ListCatalogue(c.Request.Context(), catalogueFiltersFromQuery(c), page, limit)
+	items, total, err := a.lister.ListCatalogue(c.Request.Context(), catalogueFiltersFromQuery(c), page, limit)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, "Failed to fetch study resources")
 		return
@@ -426,6 +426,7 @@ func (a *CatalogueAccessAPI) Access(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Study resources fetched successfully", gin.H{
 		"page":            page,
 		"limit":           limit,
+		"total":           total,
 		"study_resources": annotated,
 	})
 }

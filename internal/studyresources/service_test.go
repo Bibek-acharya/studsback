@@ -17,6 +17,9 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(&StudyResource{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
+	if err := db.Exec("CREATE TABLE users (id integer primary key, first_name text, last_name text, role text, deleted_at datetime)").Error; err != nil {
+		t.Fatalf("create users: %v", err)
+	}
 	return db
 }
 

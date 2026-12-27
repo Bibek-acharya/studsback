@@ -66,7 +66,10 @@ func (r *Repository) buildQuery(filters ResourceFilters) *gorm.DB {
 	}
 	if filters.Search != "" {
 		lower := "%" + strings.ToLower(filters.Search) + "%"
-		q = q.Where("LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(course) LIKE ?", lower, lower, lower)
+		// First name only: the list shows "First L.", so a surname must not be probeable.
+		q = q.Where("LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(course) LIKE ? OR LOWER(subject) LIKE ? OR uploaded_by IN (?)",
+			lower, lower, lower, lower,
+			r.db.Table("users").Select("id").Where("LOWER(first_name) LIKE ? AND role NOT IN ? AND deleted_at IS NULL", lower, []string{"admin", "super_admin", "superadmin"}))
 	}
 	if filters.Type != "" {
 		// A canonical filter must still match rows stored with a legacy
@@ -148,8 +151,8 @@ func (r *Repository) FindAll(filters ResourceFilters, page, limit int) ([]StudyR
 }
 
 // fillUploaderNames sets "First L." on each row from one users query. A row with
-// no resolvable uploader (admin-seeded, or a removed account) is left blank and
-// the client shows the site name.
+// no resolvable uploader (admin-seeded, a removed account, or a platform admin's
+// upload) is left blank and the client shows the site name.
 func (r *Repository) fillUploaderNames(resources []StudyResource) {
 	ids := make([]uint, 0, len(resources))
 	for _, res := range resources {
@@ -164,14 +167,19 @@ func (r *Repository) fillUploaderNames(resources []StudyResource) {
 		ID        uint
 		FirstName string
 		LastName  string
+		Role      string
 	}
-	if err := r.db.Table("users").Select("id, first_name, last_name").
+	if err := r.db.Table("users").Select("id, first_name, last_name, role").
 		Where("id IN ? AND deleted_at IS NULL", ids).Scan(&users).Error; err != nil {
 		return
 	}
 	names := make(map[uint]string, len(users))
 	for _, u := range users {
-		names[u.ID] = ratings.DisplayName(u.FirstName, u.LastName)
+		switch u.Role {
+		case "admin", "super_admin", "superadmin":
+		default:
+			names[u.ID] = ratings.DisplayName(u.FirstName, u.LastName)
+		}
 	}
 	for i := range resources {
 		resources[i].UploaderName = names[resources[i].UploadedBy]
