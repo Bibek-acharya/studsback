@@ -6,6 +6,24 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type EducationEntryData struct {
+	Level           string
+	Stream          string
+	Grade           string
+	GradingSystem   string
+	InstitutionName string
+}
+
+type PreferencesData struct {
+	Preferences map[string]interface{} `json:"preferences"`
+}
+
+type ProfileData struct {
+	EducationEntries []EducationEntryData
+	Preferences      *PreferencesData
+	BookmarkedFields []string
+}
+
 type ProfileContextResponse struct {
 	EducationEntries []EducationEntryResponse `json:"educationEntries"`
 	Preferences      *PreferencesData         `json:"preferences,omitempty"`

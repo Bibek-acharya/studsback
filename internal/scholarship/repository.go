@@ -8,6 +8,7 @@ import (
 	"studsphere/backend/internal/studentprefs"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Repository struct {
@@ -512,21 +513,14 @@ func parseGPA(gpa string) float64 {
 	return f
 }
 
+// FindAllForRecommendation returns the open scholarships, nearest deadline first and undated ones last.
+// Provider scholarships are copied into this table when published.
 func (r *Repository) FindAllForRecommendation() ([]Scholarship, error) {
 	var scholarships []Scholarship
 	err := r.db.Model(&Scholarship{}).
 		Where("status NOT IN ?", []string{"draft", "closed"}).
-		Where("deleted_at IS NULL").
-		Order("deadline ASC").
-		Find(&scholarships).Error
-	return scholarships, err
-}
-
-func (r *Repository) FindProviderScholarshipsForRecommendation() ([]ProviderScholarship, error) {
-	var scholarships []ProviderScholarship
-	err := r.db.Table("provider_scholarships").
-		Where("status IN ?", []string{"published", "active"}).
-		Where("deleted_at IS NULL").
+		Where("deadline >= ? OR deadline = ?", nepalToday(time.Now()), time.Time{}).
+		Order(clause.OrderBy{Expression: clause.Expr{SQL: "deadline = ?, deadline ASC", Vars: []any{time.Time{}}}}).
 		Find(&scholarships).Error
 	return scholarships, err
 }

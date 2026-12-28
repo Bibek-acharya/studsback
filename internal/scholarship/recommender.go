@@ -1,920 +1,716 @@
 package scholarship
 
 import (
-	"encoding/json"
 	"fmt"
+	"html"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
-const maxRecommendations = 20
+// recommendWeights are the parts of the overall match, in percent.
+var recommendWeights = struct{ Course, Marks, Studies, About, Ready, Time int }{25, 20, 15, 15, 15, 10}
 
-var educationLevelMap = map[string][]string{
-	"high_school":    {"+2", "10+2", "high school", "slc", "see", "higher secondary", "secondary"},
-	"diploma":        {"diploma", "certificate", "ctevt", "tslc"},
-	"undergraduate":  {"bachelor", "bachelors", "undergraduate", "bachelor's", "bachelor degree"},
-	"postgraduate":   {"master", "masters", "phd", "postgraduate", "doctoral", "master's", "doctorate"},
+// nepalToday is the date in Nepal as deadlines are stored: midnight UTC.
+func nepalToday(now time.Time) time.Time {
+	return now.UTC().Add(5*time.Hour + 45*time.Minute).Truncate(24 * time.Hour)
 }
 
-var fieldOfStudyMap = map[string][]string{
-	"cs":         {"computer science", "it", "information technology", "cs", "software", "computing", "data science", "programming", "artificial intelligence", "machine learning", "cybersecurity"},
-	"business":   {"business", "management", "commerce", "finance", "economics", "accounting", "marketing", "entrepreneurship", "banking", "supply chain", "bba", "mba"},
-	"engineering": {"engineering", "civil", "mechanical", "electrical", "electronics", "architecture", "chemical", "aerospace", "biomedical", "environmental", "industrial"},
-	"medicine":   {"medicine", "medical", "health", "nursing", "pharmacy", "dentistry", "public health", "veterinary", "surgery", "anatomy", "physiology", "mbbs", "bds"},
-	"arts":       {"arts", "humanities", "social science", "literature", "history", "philosophy", "fine arts", "music", "design", "linguistics", "sociology", "psychology", "anthropology", "education", "teaching"},
-	"law":        {"law", "legal", "political science", "criminal justice", "international relations", "llb", "ba llb"},
-}
-
-var fieldAliases = map[string][]string{
-	"cs":         {"computer science", "it", "information technology", "computing", "software", "programming", "data science"},
-	"business":   {"management", "commerce", "finance", "economics", "accounting"},
-	"engineering": {"civil", "mechanical", "electrical", "electronics"},
-	"medicine":   {"medical", "health", "nursing", "pharmacy", "dentistry"},
-	"arts":       {"humanities", "social science", "literature", "history", "philosophy", "fine arts", "music"},
-	"law":        {"legal", "political science", "criminal justice"},
-}
-
-var providerTypeMap = map[string]string{
-	"Government":          "Government",
-	"NGO":                 "NGO",
-	"INGO":                "INGO",
-	"University":          "University",
-	"College":             "College",
-	"Private Organization": "Private Organization",
-	"private_organization": "Private Organization",
-}
-
-type scoredScholarship struct {
-	Scholarship  Scholarship
-	Score        int
-	Breakdown    RecommendResultBreakdown
-	ProviderType string
-}
-
-type EducationEntryData struct {
-	Level           string
-	Stream          string
-	Grade           string
-	GradingSystem   string
-	InstitutionName string
-}
-
-type PreferencesData struct {
-	Preferences map[string]interface{} `json:"preferences"`
-}
-
-type ProfileData struct {
-	EducationEntries []EducationEntryData
-	Preferences      *PreferencesData
-	BookmarkedFields []string
-}
-
-func (s *Service) RecommendScholarships(req ScholarshipRecommendRequest, userID *uint) ([]RecommendResult, error) {
-	var profileData *ProfileData
-	if userID != nil {
-		pd, err := s.repo.GetUserProfileForRecommendation(*userID)
-		if err == nil {
-			profileData = pd
-		}
-	}
-
-	platformScholarships, err := s.repo.FindAllForRecommendation()
+func (s *Service) RecommendScholarships(req ScholarshipRecommendRequest) ([]RecommendResult, error) {
+	scholarships, err := s.repo.FindAllForRecommendation()
 	if err != nil {
 		return nil, err
 	}
-
-	providerScholarships, err := s.repo.FindProviderScholarshipsForRecommendation()
-	if err != nil {
-		return nil, err
-	}
-
-	var scored []scoredScholarship
-
-	for _, sch := range platformScholarships {
-		score, breakdown, providerType := scoreScholarship(sch, req, profileData)
-		scored = append(scored, scoredScholarship{
-			Scholarship:  sch,
-			Score:        score,
-			Breakdown:    breakdown,
-			ProviderType: providerType,
-		})
-	}
-
-	for _, ps := range providerScholarships {
-		sch, providerType := providerScholarshipToRecommendScholarship(ps)
-		score, breakdown, pt := scoreScholarship(sch, req, profileData)
-		if pt != "" {
-			providerType = pt
+	now := time.Now()
+	results := make([]RecommendResult, 0, len(scholarships))
+	for _, scholarship := range scholarships {
+		if result, ok := matchScholarship(scholarship, req, now); ok {
+			results = append(results, result)
 		}
-		scored = append(scored, scoredScholarship{
-			Scholarship:  sch,
-			Score:        score,
-			Breakdown:    breakdown,
-			ProviderType: providerType,
-		})
 	}
-
-	sort.Slice(scored, func(i, j int) bool {
-		return scored[i].Score > scored[j].Score
+	// The query already puts the nearest deadline first.
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].Fits != results[j].Fits {
+			return results[i].Fits
+		}
+		return results[i].Score > results[j].Score
 	})
-
-	limit := maxRecommendations
-	if len(scored) < limit {
-		limit = len(scored)
-	}
-
-	results := make([]RecommendResult, 0, limit)
-	for i := 0; i < limit; i++ {
-		sc := scored[i]
-		results = append(results, toRecommendResult(sc.Scholarship, sc.Score, sc.Breakdown, sc.ProviderType))
-	}
-
 	return results, nil
 }
 
-func normalizePercentile(scores []float64) []float64 {
-	if len(scores) == 0 {
-		return nil
-	}
-	min, max := scores[0], scores[0]
-	for _, s := range scores {
-		if s < min {
-			min = s
-		}
-		if s > max {
-			max = s
-		}
-	}
-	result := make([]float64, len(scores))
-	if max == min {
-		for i := range result {
-			result[i] = 0.5
-		}
-		return result
-	}
-	for i, s := range scores {
-		result[i] = (s - min) / (max - min)
-	}
-	return result
+// ---- Reading a scholarship's rules ----
+//
+// Providers write their rules as free text, so these read the usual wordings.
+// shortcut: a rule worded another way is not judged, only listed in the details;
+// give the provider form its own fields for these rules when that costs matches.
+
+var (
+	blockTag    = regexp.MustCompile(`(?i)</(p|li|h[1-6]|div)>|<br\s*/?>`)
+	anyTag      = regexp.MustCompile(`<[^>]*>`)
+	spaces      = regexp.MustCompile(`[ \t]+`)
+	emptyLines  = regexp.MustCompile(`\s*\n\s*`)
+	embassyName = regexp.MustCompile(`(?i)embassy of \w+`)
+)
+
+// plainText keeps the line breaks of rich text and drops the rest of its markup.
+func plainText(value string) string {
+	value = anyTag.ReplaceAllString(blockTag.ReplaceAllString(value, "\n"), " ")
+	value = strings.ReplaceAll(html.UnescapeString(value), "\u00a0", " ")
+	return strings.TrimSpace(emptyLines.ReplaceAllString(spaces.ReplaceAllString(value, " "), "\n"))
 }
 
-func scoreScholarship(s Scholarship, req ScholarshipRecommendRequest, profile *ProfileData) (int, RecommendResultBreakdown, string) {
-	breakdown := RecommendResultBreakdown{}
-
-	dimValues := []struct {
-		score  int
-		target *int
-	}{
-		{scoreEducationLevel(s, req.EducationLevel), &breakdown.EducationLevel},
-		{scoreFieldOfStudy(s, req.FieldOfStudy), &breakdown.FieldOfStudy},
-		{scoreLocation(s, req.Province, req.District), &breakdown.Location},
-		{scoreFinancialFit(s, req.Income), &breakdown.FinancialFit},
-		{scoreStudyLocation(s, req.StudyLocation), &breakdown.StudyLocation},
-		{scoreCategoryGender(s, req.Category, req.Gender), &breakdown.CategoryGender},
-		{scoreGPAMatch(s, req.AcademicScoreType, req.AcademicScore), &breakdown.GPAMatch},
-		{scoreWillingness(s, req.WillingEssay, req.WillingInterview, req.WillingGpa), &breakdown.Willingness},
-		{scoreTalents(s, req.Talents), &breakdown.Talents},
-		{scoreAchievements(s, req.Achievements), &breakdown.Achievements},
-	}
-
-	raw := make([]float64, len(dimValues))
-	for i, d := range dimValues {
-		raw[i] = float64(d.score)
-		*d.target = d.score
-	}
-
-	hasProfile := profile != nil && len(profile.EducationEntries) > 0
-	weights := recommendationWeights(hasProfile)
-
-	if hasProfile {
-		profileScore := scoreProfileCompatibility(s, profile.EducationEntries, profile.Preferences, profile.BookmarkedFields)
-		breakdown.ProfileCompatibility = profileScore
-		raw = append(raw, float64(profileScore))
-	}
-
-	norm := normalizePercentile(raw)
-	var totalScore float64
-	for i := range norm {
-		totalScore += norm[i] * weights[i]
-	}
-
-	providerType := determineProviderType(s.Provider, s.FundingType, s.ScholarshipType)
-	return int(math.Round(totalScore * 100)), breakdown, providerType
-}
-
-// recommendationWeights returns the dimension weights (order matches dimValues
-// in scoreScholarship; profileCompatibility is appended last when profile data
-// exists). The leftover mass from the previous non-normalized arrays is added
-// to education level and field of study in proportion to their existing
-// weights, so each array sums to exactly 1.0.
-func recommendationWeights(hasProfile bool) []float64 {
-	if hasProfile {
-		// original sums 0.84; missing 0.16 split evenly over edu+field (0.12 each)
-		return []float64{0.20, 0.20, 0.08, 0.08, 0.04, 0.04, 0.08, 0.03, 0.04, 0.04, 0.17}
-	}
-	// original sums 0.85; missing 0.15 split evenly over edu+field (0.15 each)
-	return []float64{0.225, 0.225, 0.10, 0.10, 0.05, 0.05, 0.10, 0.05, 0.05, 0.05}
-}
-
-func scoreEducationLevel(s Scholarship, userLevel string) int {
-	if userLevel == "" {
-		return 0
-	}
-
-	mapped, ok := educationLevelMap[userLevel]
-	if !ok {
-		return 0
-	}
-
-	schLevels := strings.ToLower(s.DegreeLevel)
-	for _, term := range mapped {
-		if fuzzyMatch(schLevels, term) {
-			return 30
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
 		}
 	}
+	return ""
+}
 
-	if s.EducationLevel != "" {
-		eduLevel := strings.ToLower(s.EducationLevel)
-		for _, term := range mapped {
-			if fuzzyMatch(eduLevel, term) {
-				return 30
+type textRule struct {
+	key   string
+	match *regexp.Regexp
+}
+
+var levelRules = []textRule{
+	{"+2", regexp.MustCompile(`(?i)\+\s?2|plus two|higher secondary|\b(class|grade) ?1[12]\b`)},
+	{"Bachelor", regexp.MustCompile(`(?i)bachelor|under\s?-?graduate`)},
+	{"Master", regexp.MustCompile(`(?i)\bmasters?\b|post\s?-?graduate|\bm\.?\s?phil\b|\bph\.?\s?d\b|doctora`)},
+}
+
+var everyLevel = regexp.MustCompile(`(?i)\b(all|any) levels?\b`)
+
+func scholarshipLevels(s Scholarship) []string {
+	text := strings.Join(append(parseStringArray(s.FieldOfStudy), s.EducationLevel, s.EducationLevelOther, s.DegreeLevel), " | ")
+	if firstNonEmpty(s.EducationLevel, s.EducationLevelOther, s.DegreeLevel) == "" {
+		text += " | " + s.Title
+	}
+	var levels []string
+	for _, rule := range levelRules {
+		if rule.match.MatchString(text) || everyLevel.MatchString(text) {
+			levels = append(levels, rule.key)
+		}
+	}
+	return levels
+}
+
+// Each rule takes its words out of the text, so "Computer Science" is not also Science.
+var courseRules = []textRule{
+	{"it", regexp.MustCompile(`(?i:\b(bit|bitm|bim|bca|mit|mca|csit|ict)\b|\bcomput(er|ing)( science| applications?)?|information (technology|systems?|management)|software|data science|artificial intelligence|cyber ?security)|\bIT\b`)},
+	{"health", regexp.MustCompile(`(?i)\b(mbbs|bds|bph|mph)\b|\bmedic\w*( science\w*| laborator\w*| technolog\w*)*|\bnurs\w*|pharm\w*|\bdent\w*|health( science\w*)?|nutrition|diet\w*|ayurved\w*|physiotherap\w*`)},
+	{"eng", regexp.MustCompile(`(?i)engineering|architect\w*|\b[bm]\.?\s?tech\b`)},
+	{"law", regexp.MustCompile(`(?i)(\bb\.?a\.?,?\s*)?\bll\.?\s?[bm]\b|\blaws?\b|\blegal\b`)},
+	{"media", regexp.MustCompile(`(?i)journalis\w*|mass communication|\bmedia\b`)},
+	{"edu", regexp.MustCompile(`(?i)education|\b[bm]\.?\s?ed\b|\bteach\w*|examination\w*`)},
+	{"hum", regexp.MustCompile(`(?i)humanit\w*|\barts?\b|social( scien\w*| work\w*)?|sociolog\w*|political scien\w*|psycholog\w*|\blabour\b|development stud\w*|rural development|international relations|design|music|\blanguages?\b|\benglish\b|linguist\w*|history`)},
+	{"mgmt", regexp.MustCompile(`(?i)\b(bba|bbs|bbm|bhm|mba|mbs|mbm)\b|management( scien\w*)?|business|commerce|financ\w*|\baccount\w*|economics|hotel|hospitality|tourism|marketing|\bbank\w*|entrepreneur\w*`)},
+	{"sci", regexp.MustCompile(`(?i)scien\w*|\b[bm]\.?\s?sc\b|agricultur\w*|forest\w*|zoolog\w*|botan\w*|\w*biolog\w*|physics|chemi\w*|mathemat\w*|statistic\w*|environment\w*|wildlife|veterinar\w*|technolog\w*|geolog\w*|\bstem\b`)},
+}
+
+var everyCourse = regexp.MustCompile(`(?i)\b(all|any)\b.*\b(subjects?|fields?|courses?|streams?|programs?|facult|disciplines?)|^\s*(all|any|open|general)\s*$|school education`)
+
+// scholarshipCourses gives the course groups; open means every course counts.
+func scholarshipCourses(fields []string) (courses []string, open bool) {
+	open = true
+	for _, field := range fields {
+		if everyCourse.MatchString(field) {
+			return nil, true
+		}
+		for _, rule := range courseRules {
+			if rule.match.MatchString(field) {
+				field = rule.match.ReplaceAllString(field, " ")
+				if !slices.Contains(courses, rule.key) {
+					courses = append(courses, rule.key)
+				}
 			}
 		}
+		open = false
 	}
-
-	return 0
+	return courses, open
 }
 
-func scoreFieldOfStudy(s Scholarship, userField string) int {
-	if userField == "" {
-		return 0
-	}
-
-	mapped, ok := fieldOfStudyMap[userField]
-	if !ok {
-		return 5
-	}
-
-	fieldOfStudyData := parseStringArray(s.FieldOfStudy)
-	for _, f := range fieldOfStudyData {
-		fLower := strings.ToLower(f)
-		for _, term := range mapped {
-			if fuzzyMatch(fLower, term) {
-				return 25
-			}
-		}
-	}
-
-	desc := strings.ToLower(s.Description)
-	for _, term := range mapped {
-		if fuzzyMatch(desc, term) {
-			return 15
-		}
-	}
-
-	title := strings.ToLower(s.Title)
-	for _, term := range mapped {
-		if fuzzyMatch(title, term) {
-			return 10
-		}
-	}
-
-	return 0
+var courseNames = map[string]string{
+	"it": "IT and Computing", "eng": "Engineering", "mgmt": "Management", "health": "Medicine and Health", "sci": "Science",
+	"law": "Law", "media": "Journalism", "edu": "Education", "hum": "Humanities and Design",
+	"+2hum": "Humanities", "Masterhum": "Social sciences",
 }
 
-func scoreLocation(s Scholarship, province, district string) int {
-	if province == "" {
-		return 5
-	}
-
-	loc := strings.ToLower(s.Location)
-	coverage := strings.ToLower(s.CoverageArea)
-	combined := loc + " " + coverage
-
-	score := 0
-
-	if fuzzyMatch(combined, province) {
-		score += 8
-	}
-	if district != "" && fuzzyMatch(combined, district) {
-		score += 7
-	}
-
-	if province != "" {
-		excluded := parseStringArray(s.ExcludedRegions)
-		for _, ex := range excluded {
-			if fuzzyMatch(strings.ToLower(ex), province) {
-				score -= 5
-				break
-			}
-		}
-	}
-
-	if score < 0 {
-		score = 0
-	}
-	if score > 15 {
-		score = 15
-	}
-
-	return score
+// wideCourses are the groups an answer also stands for, where the question offers fewer choices.
+var wideCourses = map[string][]string{
+	"+2sci": {"it", "eng", "health"}, "+2hum": {"edu", "media"}, "Bachelorhum": {"edu"}, "Mastersci": {"health"}, "Masterhum": {"media"},
 }
 
-func scoreFinancialFit(s Scholarship, income string) int {
-	scholarshipType := strings.ToLower(s.ScholarshipType)
-	fundingType := strings.ToLower(s.FundingType)
-	combined := scholarshipType + " " + fundingType
-
-	isNeedBased := fuzzyMatch(combined, "need") || fuzzyMatch(combined, "need-based") ||
-		fuzzyMatch(combined, "need_based") || fuzzyMatch(combined, "fully funded") ||
-		fuzzyMatch(combined, "scholarship for underprivileged")
-	isMeritBased := fuzzyMatch(combined, "merit") || fuzzyMatch(combined, "merit-based") ||
-		fuzzyMatch(combined, "merit_based") || fuzzyMatch(combined, "excellence")
-
-	switch income {
-	case "below_2":
-		if isNeedBased {
-			return 10
-		}
-		if isMeritBased {
-			return 5
-		}
-		return 3
-	case "2_to_5":
-		if isNeedBased || isMeritBased {
-			return 8
-		}
-		return 5
-	case "5_to_10":
-		if isMeritBased {
-			return 10
-		}
-		if isNeedBased {
-			return 5
-		}
-		return 5
-	case "above_10":
-		if isMeritBased {
-			return 10
-		}
-		return 5
-	}
-
-	return 5
+var countryRules = []textRule{
+	{"India", regexp.MustCompile(`(?i)\bindia\b`)},
+	{"China", regexp.MustCompile(`(?i)\bchin(a|ese)\b`)},
+	{"Japan", regexp.MustCompile(`(?i)\bjapan(ese)?\b|\bMEXT\b`)},
+	{"South Korea", regexp.MustCompile(`(?i)\bkorean?\b`)},
+	{"Bangladesh", regexp.MustCompile(`(?i)\bbangladesh\b`)},
+	{"Türkiye", regexp.MustCompile(`(?i)t[uü]rk(ey|iye)`)},
+	{"USA", regexp.MustCompile(`\bU\.?S\.?A?\b|(?i:united states|\bamerican?\b|fulbright)`)},
+	{"UK", regexp.MustCompile(`\bU\.?K\b|(?i:united kingdom|england|scotland|chevening)`)},
+	{"Australia", regexp.MustCompile(`(?i)\baustralian?\b`)},
+	{"Germany", regexp.MustCompile(`(?i)\bgerman(y)?\b|\bDAAD\b`)},
+	{"Europe", regexp.MustCompile(`(?i)\beurope(an)?\b|erasmus|france|\bitaly\b|netherlands|sweden|norway|denmark|finland|switzerland|belgium|austria|hungary|poland|\bspain\b`)},
+	{"Abroad", regexp.MustCompile(`(?i)\babroad\b|overseas|canada|new zealand|thailand|malaysia|singapore|sri lanka|pakistan|russia|israel|qatar|\buae\b`)},
 }
 
-func scoreStudyLocation(s Scholarship, studyLocation string) int {
-	loc := strings.ToLower(s.Location)
-	isNepal := fuzzyMatch(loc, "nepal") ||
-		fuzzyMatch(loc, "kathmandu") ||
-		fuzzyMatch(loc, "pokhara") ||
-		fuzzyMatch(loc, "lalitpur") ||
-		fuzzyMatch(loc, "bhaktapur") ||
-		fuzzyMatch(loc, "chitwan") ||
-		fuzzyMatch(loc, "biratnagar") ||
-		fuzzyMatch(loc, "butwal") ||
-		fuzzyMatch(loc, "dharan") ||
-		fuzzyMatch(loc, "janakpur") ||
-		fuzzyMatch(loc, "nepalgunj") ||
-		fuzzyMatch(loc, "hetauda")
-
-	switch studyLocation {
-	case "inside":
-		if isNepal {
-			return 10
+// scholarshipCountry is where the student will study. The location is often only the provider's office.
+func scholarshipCountry(s Scholarship) string {
+	text := embassyName.ReplaceAllString(strings.Join([]string{s.CoverageArea, s.Title, s.Location}, " | "), " ")
+	for _, rule := range countryRules {
+		if rule.match.MatchString(text) {
+			return rule.key
 		}
-		return 0
-	case "abroad":
-		if !isNepal {
-			return 10
-		}
-		return 0
-	case "both":
-		return 10
 	}
-
-	return 5
+	return "Nepal"
 }
 
-func scoreCategoryGender(s Scholarship, category, gender string) int {
-	score := 0
-
-	prov := strings.ToLower(s.Provider)
-	title := strings.ToLower(s.Title)
-	desc := strings.ToLower(s.Description)
-	combined := prov + " " + title + " " + desc
-
-	categoryMap := map[string]string{
-		"dalit":    "dalit",
-		"janajati": "janajati",
-		"madhesi":  "madhesi",
-		"muslim":   "muslim",
-		"disabled": "disabled",
-	}
-
-	if mapped, ok := categoryMap[category]; ok {
-		if fuzzyMatch(combined, mapped) {
-			score += 3
-		}
-	}
-
-	if gender == "female" {
-		if fuzzyMatch(combined, "women") || fuzzyMatch(combined, "female") ||
-			fuzzyMatch(combined, "girl") || fuzzyMatch(combined, "mother") {
-			score += 2
-		}
-	}
-
-	if score > 5 {
-		score = 5
-	}
-
-	return score
+var groupRules = []textRule{
+	{"women", regexp.MustCompile(`(?i)\bwom[ae]n\b|\bfemales?\b|\bgirls?\b`)},
+	{"dalit", regexp.MustCompile(`(?i)\bdalits?\b`)},
+	{"janajati", regexp.MustCompile(`(?i)janajati|indigenous`)},
+	{"madhesi", regexp.MustCompile(`(?i)\bmadhesi\b`)},
+	{"muslim", regexp.MustCompile(`(?i)\bmuslims?\b`)},
+	{"remote", regexp.MustCompile(`(?i)(remote|backward) (area|region|district)s?`)},
+	{"disability", regexp.MustCompile(`(?i)disabilit|\bdisabled\b`)},
+	{"martyr", regexp.MustCompile(`(?i)martyr|conflict[- ](victim|affected)`)},
 }
 
-func scoreGPAMatch(s Scholarship, scoreType, score string) int {
-	if scoreType == "" || score == "" {
-		return 2
-	}
-
-	userScore, err := strconv.ParseFloat(score, 64)
-	if err != nil {
-		return 2
-	}
-
-	var userGPA float64
-	if scoreType == "percentage" {
-		if userScore >= 80 {
-			userGPA = 4.0
-		} else if userScore >= 60 {
-			userGPA = 3.0
-		} else if userScore >= 40 {
-			userGPA = 2.0
-		} else {
-			userGPA = 1.0
-		}
-	} else {
-		userGPA = userScore
-	}
-
-	minGPA := extractMinGPA(s.ScholarshipType, s.FundingType, s.Description, s.BasicEligibilityCriteria, s.EligibilityCriteria)
-
-	if minGPA <= 0 {
-		return 3
-	}
-
-	if userGPA >= minGPA {
-		return 5
-	}
-	if userGPA >= minGPA-0.5 {
-		return 2
-	}
-
-	return 0
+var groupNames = map[string]string{
+	"women": "women", "dalit": "Dalit", "janajati": "Janajati", "madhesi": "Madhesi", "muslim": "Muslim",
+	"remote": "remote area", "disability": "disability", "martyr": "martyr family",
 }
 
-func extractMinGPA(scholarshipType, fundingType, description string, basicEligibility, eligibility []byte) float64 {
-	combined := strings.ToLower(scholarshipType + " " + fundingType + " " + description)
+func groupsIn(text string) []string {
+	var groups []string
+	for _, rule := range groupRules {
+		if rule.match.MatchString(text) {
+			groups = append(groups, rule.key)
+		}
+	}
+	return groups
+}
 
-	if strings.Contains(combined, "3.5") {
-		return 3.5
+func groupList(groups []string) string {
+	names := make([]string, len(groups))
+	for i, group := range groups {
+		names[i] = groupNames[group]
 	}
-	if strings.Contains(combined, "3.0") {
-		return 3.0
-	}
-	if strings.Contains(combined, "2.5") {
-		return 2.5
-	}
-	if strings.Contains(combined, "2.0") {
-		return 2.0
-	}
+	return strings.Join(names, ", ") + " students"
+}
 
-	for _, data := range [][]byte{basicEligibility, eligibility} {
-		if len(data) == 0 {
+var (
+	softRule       = regexp.MustCompile(`(?i)reserv|quota|priorit|prefer|encourag`)
+	workerFamily   = regexp.MustCompile(`(?i)foreign employment|labour approval|migrant worker`)
+	lowIncome      = regexp.MustCompile(`(?i)economically (poor|weak|backward|disadvantaged)|low[- ]income|financial(ly)? (need|weak|poor)|\bneedy\b|underprivileged|poor (famil|student)`)
+	communitySch   = regexp.MustCompile(`(?i)(community|public|government)( or (community|public|government))? schools?`)
+	anySchool      = regexp.MustCompile(`(?i)institutional|private|\bany school`)
+	provinceName   = regexp.MustCompile(`(?i)\b(Koshi|Madhesh|Bagmati|Gandaki|Lumbini|Karnali|Sudurpas?h?chim) Province`)
+	campusRule     = regexp.MustCompile(`\b(?:at|in|of) [A-Z][\w.' ]*(?:Campus|College|University)\b`)
+	existingHolder = regexp.MustCompile(`(?i)only for students who already (receive|get|have)|already selected|not for new applicants`)
+	renewalTitle   = regexp.MustCompile(`(?i)\brenewal\b`)
+
+	firstYear = regexp.MustCompile(`(?i)\b(in|to|of) (the )?first (year|semester)\b|\bfirst[- ]year students|newly admitted|\b(class|grade) 11 students`)
+	finalYear = regexp.MustCompile(`(?i)\bfinal[- ]year of\b|\bin (the |their )?final year\b|\b(class|grade) 12 students`)
+	joined    = regexp.MustCompile(`(?i)\b(now|currently|already|presently) (studying|enrolled)|^studying (at|in)\b`)
+	newEntry  = regexp.MustCompile(`(?i)new admission|\bnew students|\bentrance\b`)
+
+	gpaRule     = regexp.MustCompile(`(?i)\bc?gpa\b\D{0,25}([1-4](?:\.\d+)?)\b|\b([1-4](?:\.\d+)?)\s*(?:c?gpa)\b`)
+	percentRule = regexp.MustCompile(`(?i)(?:marks?|scored?|secured?|aggregate|obtained)\D{0,30}\b(\d{2})(?:\.\d+)?\s*(?:%|percent)|\b(\d{2})(?:\.\d+)?\s*(?:%|percent)\s*(?:marks?|or (?:above|more|higher)|in\b|aggregate)`)
+	seeRule     = regexp.MustCompile(`(?i)\b(see|slc)\b`)
+	ageRule     = regexp.MustCompile(`(?i)\b(?:under|below|less than|not (?:more|older) than|up to|maximum(?: age)?(?: of)?)\s+(?:the age of\s+)?(\d{2})\s*(?:years|$)`)
+	workRule    = regexp.MustCompile(`(?i)\b(\d|two|three|five) years?.{0,25}\b(?:work|experience)`)
+	gapRule     = regexp.MustCompile(`(?i)(?:complet|finish|graduat|pass)\w*\b.{0,40}\b(?:within|last|past)\D{0,15}(\d) years`)
+
+	englishTest  = regexp.MustCompile(`(?i)ielts|toefl`)
+	noEnglish    = regexp.MustCompile(`(?i)(no|without) (ielts|toefl)|(ielts|toefl)[^.]{0,30}not (required|needed)`)
+	helpsLeaders = regexp.MustCompile(`(?i)leadership|volunteer|community service`)
+)
+
+var needRules = []textRule{
+	{"entrance", regexp.MustCompile(`(?i)entrance|written (exam|test)`)},
+	{"interview", regexp.MustCompile(`(?i)\binterviews?\b`)},
+	{"essay", regexp.MustCompile(`(?i)\bessays?\b|study plan|proposal|motivation letter|(personal statement|statement of purpose)`)},
+}
+
+var needNames = map[string]string{
+	"entrance": "an entrance exam", "interview": "an interview", "essay": "an essay or study plan", "english": "an English test score",
+}
+
+func needList(needs []string) string {
+	names := make([]string, len(needs))
+	for i, need := range needs {
+		names[i] = needNames[need]
+	}
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// numberIn is the first number a rule captured, or 0.
+func numberIn(rule *regexp.Regexp, text string) float64 {
+	for i, value := range rule.FindStringSubmatch(text) {
+		if i == 0 || value == "" {
 			continue
 		}
-		var fields []DetailField
-		if err := json.Unmarshal(data, &fields); err != nil {
-			continue
+		if word, ok := map[string]float64{"two": 2, "three": 3, "five": 5}[strings.ToLower(value)]; ok {
+			return word
 		}
-		for _, f := range fields {
-			text := strings.ToLower(f.Title + " " + f.Description + " " + f.Criterion + " " + f.Eligibility)
-			if strings.Contains(text, "3.5") {
-				return 3.5
-			}
-			if strings.Contains(text, "3.0") {
-				return 3.0
-			}
-			if strings.Contains(text, "2.5") {
-				return 2.5
-			}
-			if strings.Contains(text, "2.0") {
-				return 2.0
-			}
-		}
+		number, _ := strconv.ParseFloat(value, 64)
+		return number
 	}
-
 	return 0
 }
 
-func scoreWillingness(s Scholarship, willingEssay, willingInterview, willingGpa string) int {
-	text := strings.ToLower(strings.Join([]string{s.Title, s.Description, s.Provider, s.ScholarshipType, s.FundingType}, " "))
-
-	type requirement struct {
-		keywords []string
-		willing  bool
+// ruleLines are the entry rules, one per line.
+func ruleLines(s Scholarship) []string {
+	lines := parseStringArray(s.BasicEligibilityCriteria)
+	for _, item := range parseDetailFieldArray(s.EligibilityCriteria) {
+		lines = append(lines, strings.TrimPrefix(item.Title+": "+item.Description, ": "))
 	}
-	requirements := []requirement{
-		{[]string{"essay", "statement of purpose", "sop", "written application"}, willingEssay == "yes"},
-		{[]string{"interview"}, willingInterview == "yes"},
-		{[]string{"gpa", "grade point", "academic score"}, willingGpa == "yes"},
-	}
-
-	detected := 0
-	covered := 0
-	for _, r := range requirements {
-		matched := false
-		for _, kw := range r.keywords {
-			if strings.Contains(text, kw) {
-				matched = true
-				break
-			}
-		}
-		if matched {
-			detected++
-			if r.willing {
-				covered++
-			}
+	var rules []string
+	for _, line := range lines {
+		if line = strings.Trim(plainText(line), " :"); line != "" && !slices.Contains(rules, line) {
+			rules = append(rules, line)
 		}
 	}
-
-	if detected == 0 {
-		return 3 // neutral: no requirements found in scholarship text
-	}
-
-	if covered == detected {
-		return 5
-	}
-	if covered == 0 {
-		return 0
-	}
-	return 2
+	return rules
 }
 
-// selectedTalentMatches returns true if the selected talent/achievement value
-// (e.g. "Debate", "public_speaking", "olympiad") relates to content present in
-// the scholarship text: the selection's own words or the keywords of the group
-// the selection belongs to.
-func selectedTalentMatches(selection string, keywordGroups map[string][]string, text string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(selection))
-	normalized = strings.ReplaceAll(normalized, " ", "_")
+func detailText(lists ...[]byte) string {
+	var parts []string
+	for _, list := range lists {
+		for _, item := range parseDetailFieldArray(list) {
+			parts = append(parts, item.Title, item.Name, item.Stage, item.Criterion, item.Criteria, item.Description)
+		}
+	}
+	return plainText(strings.Join(parts, " | "))
+}
 
-	words := strings.Split(normalized, "_")
-	for key, group := range keywordGroups {
-		if normalized == key {
-			words = append(words, group...)
+// ---- Matching ----
+
+// The youngest and oldest a student in each age answer can be.
+var ageRanges = map[string][2]float64{"u21": {0, 20}, "u25": {21, 24}, "u30": {25, 29}, "u35": {30, 34}, "o35": {35, 99}}
+
+// The fewest full years since the last degree.
+var gapYears = map[string]float64{"g1": 0, "g4": 2, "g6": 5, "g7": 6.5}
+
+// matchScholarship scores one scholarship. An answer the student did not give never rules one out.
+// The second result is false when it is for another level or place.
+func matchScholarship(s Scholarship, req ScholarshipRecommendRequest, now time.Time) (RecommendResult, bool) {
+	levels := scholarshipLevels(s)
+	if req.Level != "" && !slices.Contains(levels, req.Level) {
+		return RecommendResult{}, false
+	}
+	country := scholarshipCountry(s)
+	abroad := country != "Nepal"
+	if abroad && (req.Level == "+2" || req.Study == "nepal") || !abroad && req.Level != "+2" && req.Study == "abroad" {
+		return RecommendResult{}, false
+	}
+	if abroad && country != "Abroad" && len(req.Countries) > 0 && !slices.Contains(req.Countries, country) {
+		return RecommendResult{}, false
+	}
+
+	rules := ruleLines(s)
+	subtitle := plainText(s.EligibilitySubtitle)
+	conditions := append(slices.Clone(rules), subtitle)
+	conditionText := strings.Join(conditions, "\n")
+	about := plainText(firstNonEmpty(s.Description, s.AboutParagraph1, s.ScholarshipDescription1))
+	documents := parseStringArray(s.RequiredDocuments)
+
+	blocked, reasons := []RecommendReason{}, []RecommendReason{}
+	no := func(text string) { blocked = append(blocked, RecommendReason{Text: text}) }
+	say := func(ok bool, text string) { reasons = append(reasons, RecommendReason{OK: ok, Text: text}) }
+
+	// Course
+	fields := parseStringArray(s.FieldOfStudy)
+	courses, open := scholarshipCourses(fields)
+	covers := strings.Join(fields[:min(len(fields), 4)], ", ")
+	wanted := append([]string{req.Field}, wideCourses[req.Level+req.Field]...)
+	course := 95
+	switch {
+	case open:
+	case req.Field == "" || req.Field == "any":
+		course = 70
+		say(true, "Covers "+covers)
+	case slices.ContainsFunc(wanted, func(key string) bool { return slices.Contains(courses, key) }):
+		course = 100
+		say(true, "Covers "+covers)
+	case len(courses) == 0:
+		course = unknownPart
+		say(false, "Covers "+covers+", so check your course")
+	default:
+		course = 0
+		name := courseNames[req.Level+req.Field]
+		if name == "" {
+			name = courseNames[req.Field]
+		}
+		no("It does not cover " + name + ".")
+	}
+
+	// Marks
+	marks := 90
+	for _, line := range conditions {
+		// The student gives one GPA. A rule about an older exam cannot be compared with it.
+		older := seeRule.MatchString(line) && req.Level != "+2"
+		if need := numberIn(gpaRule, line); need > 0 && !older {
+			switch {
+			case req.GPA <= 0:
+				marks = unknownPart
+				say(false, fmt.Sprintf("It asks for GPA %.2f or above", need))
+			case req.GPA < need:
+				marks = 15
+				no(fmt.Sprintf("It asks for GPA %.2f or above.", need))
+			default:
+				marks = 85
+				if req.GPA >= need+0.4 {
+					marks = 100
+				}
+				say(true, fmt.Sprintf("Your GPA of %.2f is enough", req.GPA))
+			}
+			break
+		}
+		if percent := numberIn(percentRule, line); percent >= 40 && !older {
+			// 70% is a B+, or 3.2. Boards convert in different ways, so only a clear gap rules it out.
+			need := min(percent/25+0.4, 4)
+			switch {
+			case req.GPA > 0 && req.GPA < need-0.6:
+				marks = 15
+				no(fmt.Sprintf("It asks for about %.0f%% marks.", percent))
+			case req.GPA >= need:
+				marks = 85
+				if req.GPA >= need+0.4 {
+					marks = 100
+				}
+				say(true, fmt.Sprintf("Your GPA of %.2f fits its %.0f%% rule", req.GPA, percent))
+			default:
+				marks = unknownPart
+				say(false, fmt.Sprintf("Asks for about %.0f%%, so check your marksheet", percent))
+			}
 			break
 		}
 	}
 
-	for _, w := range words {
-		if w == "" {
+	// Studies
+	process := detailText(s.SelectionProcessSteps, s.SelectionProcess, s.SelectionRubricNew, s.SelectionRubric)
+	level := map[string]string{"+2": "+2", "Master": "a Master"}[req.Level]
+	first, final := "first-year", "final-year"
+	if level == "" {
+		level = "a Bachelor"
+	} else if level == "+2" {
+		first, final = "Class 11", "Class 12"
+	}
+	studies := 90
+	if existingHolder.MatchString(conditionText+"\n"+plainText(s.ScholarshipSubtitle)) || renewalTitle.MatchString(s.Title) {
+		studies = 0
+		no("It is only for students who already receive it.")
+	} else if req.Stage != "" {
+		studies = 100
+		switch {
+		case firstYear.MatchString(conditionText):
+			switch req.Stage {
+			case "new":
+				studies = 60
+				say(false, "Apply after you join "+map[bool]string{true: "Class 11", false: "first year"}[level == "+2"])
+			case "first":
+				say(true, "You are a "+first+" student")
+			default:
+				no("It is only for " + first + " students.")
+			}
+		case finalYear.MatchString(conditionText):
+			switch {
+			case req.Stage != "later":
+				no("It is only for " + final + " students.")
+			case req.Level == "Bachelor":
+				say(false, "Only for final-year students, so check your year")
+			default:
+				say(true, "You are a "+final+" student")
+			}
+		case slices.ContainsFunc(conditions, joined.MatchString):
+			if req.Stage == "new" {
+				no("You must already be studying " + level + ".")
+			} else {
+				say(true, "You are already studying "+level)
+			}
+		case newEntry.MatchString(strings.Join([]string{s.Title, s.ScholarshipType, conditionText, process, about}, "\n")):
+			if req.Stage != "new" {
+				no("It is only for students who have not joined yet.")
+			}
+		default:
+			studies = 90
+		}
+	}
+
+	// About you
+	you, unsure := 85, false
+	check := func(text string) {
+		unsure = true
+		say(false, text)
+	}
+	low := slices.ContainsFunc(append(slices.Clone(conditions), s.Title), func(line string) bool {
+		return lowIncome.MatchString(line) && !softRule.MatchString(line)
+	})
+	only, reserved, openSeats := []string{}, []string{}, false
+	types := parseDetailFieldArray(s.ScholarshipTypes)
+	if len(types) == 0 {
+		types = parseDetailFieldArray(s.ScholarshipTypesNew)
+	}
+	for _, seat := range types {
+		groups := groupsIn(seat.Type + " " + seat.Name)
+		reserved = append(reserved, groups...)
+		openSeats = openSeats || len(groups) == 0
+	}
+	for _, line := range append(slices.Clone(conditions), s.Title) {
+		if softRule.MatchString(line) {
+			reserved = append(reserved, groupsIn(line)...)
+		} else {
+			only = append(only, groupsIn(line)...)
+		}
+	}
+	if len(reserved) > 0 && !openSeats && len(types) > 0 {
+		only = append(only, reserved...)
+	}
+	mine := func(groups []string) []string {
+		var hits []string
+		for _, group := range groups {
+			if slices.Contains(req.Groups, group) && !slices.Contains(hits, group) {
+				hits = append(hits, group)
+			}
+		}
+		return hits
+	}
+	switch {
+	case workerFamily.MatchString(conditionText + "\n" + s.Title):
+		if slices.Contains(req.Groups, "migrant") {
+			you = 100
+			say(true, "It is for children of affected foreign workers")
+		} else {
+			you = 20
+			no("It is for children of affected foreign workers.")
+		}
+	case len(only) > 0:
+		slices.Sort(only)
+		only = slices.Compact(only)
+		switch {
+		case len(mine(only)) > 0:
+			you = 100
+			say(true, "You are in a group it supports")
+		case low && req.Income == "low":
+			you = 100
+			say(true, "It supports low-income families")
+		case req.Income == "":
+			check("It is only for " + groupList(only))
+		case low:
+			you = 20
+			no("It is for listed groups or low-income families.")
+		default:
+			you = 20
+			no("It is only for " + groupList(only) + ".")
+		}
+	case low:
+		switch req.Income {
+		case "low":
+			you = 100
+			say(true, "Your family income fits")
+		case "high":
+			you = 20
+			no("Your family income is above its limit.")
+		default:
+			check("It is for low-income families, so check its income limit")
+		}
+	case len(reserved) > 0:
+		you = 75
+		if hits := mine(reserved); len(hits) > 0 {
+			you = 100
+			say(true, "Has reserved seats for "+groupList(hits))
+		}
+	}
+
+	for _, line := range conditions {
+		if !communitySch.MatchString(line) || anySchool.MatchString(line) || req.School == "" {
 			continue
 		}
-		if fuzzyMatch(text, w) {
-			return true
+		if softRule.MatchString(line) {
+			if req.School == "public" {
+				say(true, "Community school students can get a reserved seat or priority")
+			}
+		} else if req.School == "public" {
+			you = 100
+			say(true, "You went to a community school")
+		} else {
+			no("It is only for community school students.")
+		}
+		break
+	}
+
+	if req.Province != "" {
+		home := strings.TrimSuffix(req.Province, " Province")
+		var provinces []string
+		for _, found := range provinceName.FindAllStringSubmatch(s.CoverageArea+"\n"+conditionText, -1) {
+			provinces = append(provinces, provinceKey(found[1]))
+		}
+		excluded := slices.ContainsFunc(parseStringArray(s.ExcludedRegions), func(region string) bool {
+			return provinceKey(strings.TrimSuffix(region, " Province")) == provinceKey(home)
+		})
+		switch {
+		case excluded:
+			no("It does not cover " + home + " Province.")
+		case len(provinces) == 1 && provinces[0] != provinceKey(home):
+			no("It is only for " + provinceName.FindStringSubmatch(s.CoverageArea + "\n" + conditionText)[1] + " Province.")
+		case len(provinces) > 0 && !slices.Contains(provinces, provinceKey(home)):
+			no("It does not cover " + home + " Province.")
+		case len(provinces) > 0:
+			you = 100
+			say(true, "You live in "+home+" Province")
 		}
 	}
-	return false
-}
 
-func scoreTalents(s Scholarship, talents []string) int {
-	if len(talents) == 0 {
-		return 0
-	}
-	text := strings.ToLower(s.Description + " " + s.Title + " " + s.Provider)
-	talentKeywords := map[string][]string{
-		"programming":    {"programming", "coding", "software", "developer", "tech"},
-		"public_speaking": {"public speaking", "debate", "orator", "presentation"},
-		"arts":           {"arts", "creative", "writing", "design", "music", "performing"},
-		"athletics":      {"sports", "athletics", "sportsperson", "physical"},
-	}
-	score := 0
-	for _, talent := range talents {
-		if selectedTalentMatches(talent, talentKeywords, text) {
-			score++
+	for _, line := range conditions {
+		if limit := numberIn(ageRule, line); limit > 0 {
+			rule := fmt.Sprintf("You must be under %.0f", limit)
+			switch ages, known := ageRanges[req.Age]; {
+			case known && ages[0] >= limit:
+				no(rule + ".")
+			case known && ages[1] < limit:
+				say(true, fmt.Sprintf("You are under %.0f", limit))
+			default:
+				check(rule)
+			}
+			break
 		}
 	}
-	if score > 5 {
-		score = 5
-	}
-	return score
-}
-
-func scoreAchievements(s Scholarship, achievements []string) int {
-	if len(achievements) == 0 {
-		return 0
-	}
-	text := strings.ToLower(s.Description + " " + s.Title + " " + s.Provider)
-	achievementKeywords := map[string][]string{
-		"academic_excellence": {"academic", "excellence", "scholar", "top", "rank"},
-		"national_sports":     {"national", "sports", "athlete", "tournament"},
-		"leadership":          {"leadership", "captain", "president", "head"},
-		"olympiad":            {"olympiad", "science", "math", "competition"},
-	}
-	score := 0
-	for _, achievement := range achievements {
-		if selectedTalentMatches(achievement, achievementKeywords, text) {
-			score++
+	if req.Level == "Master" {
+		if years := numberIn(workRule, conditionText); years > 0 && req.Work != "" {
+			if done, _ := strconv.ParseFloat(req.Work, 64); done >= years {
+				say(true, fmt.Sprintf("You have the %.0f years of work it asks for", years))
+			} else {
+				no(fmt.Sprintf("It asks for %.0f years of full-time work.", years))
+			}
 		}
-	}
-	if score > 5 {
-		score = 5
-	}
-	return score
-}
-
-func scoreInvolvement(s Scholarship, involvement []string) int {
-	if len(involvement) == 0 {
-		return 0
-	}
-	text := strings.ToLower(s.Description + " " + s.Title)
-	score := 0
-	for _, inv := range involvement {
-		if strings.Contains(text, strings.ToLower(inv)) {
-			score += 1
-		}
-	}
-	if score > 3 {
-		score = 3
-	}
-	return score
-}
-
-func scoreProfileCompatibility(s Scholarship, entries []EducationEntryData, prefs *PreferencesData, bookmarkedFields []string) int {
-	score := 0
-
-	fos := parseStringArray(s.FieldOfStudy)
-	fosText := strings.ToLower(strings.Join(fos, " "))
-
-	for _, e := range entries {
-		stream := strings.ToLower(e.Stream)
-		if fosText != "" && (strings.Contains(fosText, stream) || strings.Contains(stream, fosText)) {
-			score += 4
-		}
-		if e.Grade != "" {
-			grade, err := strconv.ParseFloat(e.Grade, 64)
-			if err == nil {
-				minGpa := extractMinGPAFromText(s.Description + " " + string(s.BasicEligibilityCriteria))
-				if minGpa > 0 && grade >= minGpa {
-					score += 3
-				}
+		if years := numberIn(gapRule, conditionText); years > 0 && req.Gap != "" {
+			if gapYears[req.Gap] > years {
+				no(fmt.Sprintf("Your last degree should be %.0f years old or less.", years))
+			} else {
+				say(true, "You finished your degree recently enough")
 			}
 		}
 	}
+	for _, line := range rules {
+		if campusRule.MatchString(line) {
+			check(line)
+			break
+		}
+	}
+	if abroad && req.Passport != "" {
+		if req.Passport == "yes" {
+			say(true, "You have a passport")
+		} else {
+			you -= 15
+			say(false, "You need a passport first")
+		}
+	}
+	if unsure {
+		you -= 25
+	}
 
-	if prefs != nil && prefs.Preferences != nil {
-		if fields, ok := prefs.Preferences["fields"].([]interface{}); ok {
-			for _, f := range fields {
-				fs := strings.ToLower(fmt.Sprintf("%v", f))
-				if fosText != "" && strings.Contains(fosText, fs) {
-					score += 2
-				}
-			}
+	// Ready
+	needs, ready, missing := []string{}, []string{}, []string{}
+	asked := strings.Join(append([]string{s.Title, s.ScholarshipType, process, conditionText}, documents...), "\n")
+	for _, rule := range needRules {
+		text := asked
+		if rule.key == "entrance" {
+			text = strings.Join([]string{s.Title, s.ScholarshipType, process, conditionText}, "\n") // a past result can be a document
+		}
+		if rule.match.MatchString(text) {
+			needs = append(needs, rule.key)
+		}
+	}
+	if abroad && englishTest.MatchString(asked) && !noEnglish.MatchString(asked) {
+		needs = append(needs, "english")
+	}
+	for _, need := range needs {
+		if slices.Contains(req.Will, need) || need == "english" && (req.English == "have" || req.English == "can") {
+			ready = append(ready, need)
+		} else {
+			missing = append(missing, need)
+		}
+	}
+	readiness := 95
+	if len(needs) > 0 {
+		readiness = int(math.Round(30 + 70*float64(len(ready))/float64(len(needs))))
+	}
+	if len(req.Done) > 0 && helpsLeaders.MatchString(conditionText) {
+		say(true, "Your leadership or volunteer work helps here")
+	}
+	if len(ready) > 0 {
+		say(true, "You are ready for "+needList(ready))
+	}
+	if len(missing) > 0 {
+		say(false, "Needs "+needList(missing))
+	}
+
+	// Time
+	soon := 65
+	var daysLeft *int
+	if !s.Deadline.IsZero() {
+		daysLeft = new(int(math.Ceil(s.Deadline.Sub(nepalToday(now)).Hours() / 24)))
+		switch {
+		case *daysLeft >= 14:
+			soon = 100
+		case *daysLeft >= 7:
+			soon = 80
+		default:
+			soon = 55
 		}
 	}
 
-	for _, bf := range bookmarkedFields {
-		bfLower := strings.ToLower(bf)
-		if fosText != "" && strings.Contains(fosText, bfLower) {
-			score += 1
-		}
+	breakdown := RecommendResultBreakdown{
+		Course: course, Marks: marks, Studies: studies, About: max(you, 20), Ready: readiness, Time: soon,
+	}
+	score := overallMatch(breakdown)
+	if len(blocked) > 0 {
+		score = min(int(math.Round(float64(score)*0.55)), 50)
+	} else {
+		score = max(score, 46)
 	}
 
-	if score > 20 {
-		score = 20
+	award := firstNonEmpty(s.Value, s.FundingTypeOther, s.FundingType)
+	if s.Value == "" && s.AmountPerStudent > 0 {
+		award = fmt.Sprintf("Rs %.0f per student", s.AmountPerStudent)
 	}
-	return score
-}
-
-func determineProviderType(provider, fundingType, scholarshipType string) string {
-	combined := strings.ToLower(provider + " " + fundingType + " " + scholarshipType)
-
-	for key, value := range providerTypeMap {
-		if strings.Contains(combined, strings.ToLower(key)) {
-			return value
-		}
-	}
-
-	if strings.Contains(combined, "government") || strings.Contains(combined, "ministry") {
-		return "Government"
-	}
-	if strings.Contains(combined, "ngo") || strings.Contains(combined, "foundation") {
-		return "NGO"
-	}
-	if strings.Contains(combined, "ingo") {
-		return "INGO"
-	}
-	if strings.Contains(combined, "university") {
-		return "University"
-	}
-	if strings.Contains(combined, "college") || strings.Contains(combined, "campus") {
-		return "College"
-	}
-	if strings.Contains(combined, "private") || strings.Contains(combined, "corporate") {
-		return "Private Organization"
-	}
-
-	return "Other"
-}
-
-func determineCoverage(s Scholarship) string {
-	fundingType := strings.ToLower(s.FundingType)
-	scholarshipType := strings.ToLower(s.ScholarshipType)
-	combined := fundingType + " " + scholarshipType
-
-	if strings.Contains(combined, "full") || strings.Contains(combined, "fully funded") {
-		return "Full"
-	}
-	if strings.Contains(combined, "tuition") {
-		return "Tuition Only"
-	}
-	if strings.Contains(combined, "75") || strings.Contains(combined, "75%") {
-		return "75%"
-	}
-	if strings.Contains(combined, "50") || strings.Contains(combined, "50%") {
-		return "50%"
-	}
-	if strings.Contains(combined, "25") || strings.Contains(combined, "25%") {
-		return "25%"
-	}
-	if strings.Contains(combined, "partial") {
-		return "Partial"
-	}
-
-	return "Partial"
-}
-
-func determineTagColorClass(s Scholarship) string {
-	status := deriveScholarshipStatus(s.Deadline)
-	switch status {
-	case "OPEN":
-		return "bg-green-100 text-green-700"
-	case "CLOSING SOON":
-		return "bg-orange-100 text-orange-700"
-	case "CLOSED":
-		return "bg-red-100 text-red-700"
-	}
-
-	fundingType := strings.ToLower(s.FundingType)
-	if strings.Contains(fundingType, "full") || strings.Contains(fundingType, "fully funded") {
-		return "bg-emerald-100 text-emerald-700"
-	}
-	if strings.Contains(fundingType, "merit") {
-		return "bg-blue-100 text-blue-700"
-	}
-	if strings.Contains(fundingType, "need") {
-		return "bg-purple-100 text-purple-700"
-	}
-
-	return "bg-slate-100 text-slate-600"
-}
-
-func providerScholarshipToRecommendScholarship(ps ProviderScholarship) (Scholarship, string) {
-	imageURL := ""
-	if ps.ImageURL != nil {
-		imageURL = *ps.ImageURL
-	}
-
-	providerName := ps.ProviderName
-	if providerName == "" {
-		providerName = "Provider"
-	}
-
-	desc := ps.Description
-	if desc == "" {
-		desc = ps.AboutParagraph1
-	}
-
-	if ps.ScholarshipDescription1 != "" {
-		if desc != "" {
-			desc += " "
-		}
-		desc += ps.ScholarshipDescription1
-	}
-
-	providerType := determineProviderType(providerName, ps.FundingType, ps.ScholarshipType)
-
-	return Scholarship{
-		ID:              ps.ID + 10000,
-		Title:           ps.Title,
-		Provider:        providerName,
-		Location:        ps.Location,
-		Value:           ps.Value,
-		Deadline:        ps.Deadline,
-		DegreeLevel:     ps.DegreeLevel,
-		FundingType:     ps.FundingType,
-		ScholarshipType: ps.ScholarshipType,
-		Description:     desc,
-		ImageURL:        imageURL,
-		FieldOfStudy:    ps.FieldOfStudy,
-		ExcludedRegions: nil,
-		EducationLevel:  ps.EducationLevel,
-		CoverageArea:    ps.CoverageArea,
-		EligibilityCriteria: ps.BasicEligibilityCriteria,
-		BasicEligibilityCriteria: ps.BasicEligibilityCriteria,
-		Status: ps.Status,
-	}, providerType
-}
-
-func toRecommendResult(s Scholarship, score int, breakdown RecommendResultBreakdown, providerType string) RecommendResult {
-	tagClass := determineTagColorClass(s)
-
-	shortDesc := s.Description
-	if len(shortDesc) > 200 {
-		shortDesc = shortDesc[:200]
-		if idx := strings.LastIndex(shortDesc, " "); idx > 0 {
-			shortDesc = shortDesc[:idx]
-		}
-		shortDesc += "..."
-	}
-	if shortDesc == "" {
-		shortDesc = s.Title
-	}
-
 	return RecommendResult{
-		ID:              s.ID,
-		Slug:            s.Slug,
-		Title:           s.Title,
-		Provider:        s.Provider,
-		ProviderType:    providerType,
-		Coverage:        determineCoverage(s),
-		Deadline:        formatDeadline(s.Deadline),
-		Description:     shortDesc,
-		DegreeLevel:     s.DegreeLevel,
-		FundingType:     s.FundingType,
-		ScholarshipType: s.ScholarshipType,
-		ImageURL:        s.ImageURL,
-		TagColorClass:   tagClass,
-		Score:           score,
-		Breakdown:       breakdown,
-	}
+		ID: s.ID, Slug: scholarshipSlug(s), Title: s.Title, Provider: firstNonEmpty(s.ProviderName, s.Provider),
+		Place: firstNonEmpty(s.CoverageArea, s.Location, country), Abroad: abroad, Award: award,
+		Deadline: formatDeadline(s.Deadline), DaysLeft: daysLeft, DegreeLevel: firstNonEmpty(s.EducationLevelOther, s.DegreeLevel),
+		FundingType: s.FundingType, ScholarshipType: s.ScholarshipType, Courses: fields, OpenToAll: open, Seats: s.TotalSeats,
+		About: about, Rules: rules, Needs: needs, Documents: documents,
+		Steps: parseDetailFieldArray(s.SelectionProcessSteps), Dates: parseDetailFieldArray(s.Timeline),
+		ApplyLink: s.ApplyLink, Fits: len(blocked) == 0, Score: score,
+		Reasons: append(blocked, reasons...), Breakdown: breakdown,
+	}, true
 }
 
-func fuzzyMatch(text, keyword string) bool {
-	text = strings.ToLower(strings.TrimSpace(text))
+// unknownPart stands in for a rule that has to be checked by hand.
+const unknownPart = 50
 
-	if strings.Contains(text, strings.ToLower(keyword)) {
-		return true
+// provinceKey makes the spellings of Sudurpashchim agree.
+func provinceKey(name string) string {
+	key := strings.ToLower(strings.TrimSpace(name))
+	if strings.HasPrefix(key, "sudur") {
+		return "sudurpashchim"
 	}
-
-	if aliases, ok := fieldAliases[keyword]; ok {
-		for _, alias := range aliases {
-			if strings.Contains(text, alias) {
-				return true
-			}
-		}
-	}
-
-	words := strings.Fields(text)
-	stemmed := make([]string, len(words))
-	for i, w := range words {
-		stemmed[i] = stemWord(w)
-	}
-	kwStemmed := stemWord(strings.ToLower(keyword))
-	for _, s := range stemmed {
-		if s == kwStemmed {
-			return true
-		}
-	}
-
-	return false
+	return key
 }
 
-func stemWord(w string) string {
-	w = strings.ToLower(w)
-	suffixes := []string{"'s", "s", "ing", "ed", "tion", "ment", "al"}
-	for _, s := range suffixes {
-		if strings.HasSuffix(w, s) && len(w)-len(s) >= 3 {
-			return w[:len(w)-len(s)]
-		}
-	}
-	return w
+func overallMatch(b RecommendResultBreakdown) int {
+	w := recommendWeights
+	total := b.Course*w.Course + b.Marks*w.Marks + b.Studies*w.Studies + b.About*w.About + b.Ready*w.Ready + b.Time*w.Time
+	return int(math.Round(float64(total) / 100))
 }
-
-func extractMinGPAFromText(text string) float64 {
-	text = strings.ToLower(text)
-	re := regexp.MustCompile(`\b(\d+\.\d+)\b`)
-	matches := re.FindAllStringSubmatch(text, -1)
-	for _, m := range matches {
-		val, _ := strconv.ParseFloat(m[1], 64)
-		if val >= 2.0 && val <= 4.0 {
-			return val
-		}
-	}
-	return 0
-}
-

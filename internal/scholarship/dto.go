@@ -350,59 +350,71 @@ type PartnerEntryResponse struct {
 	Logo    string `json:"logo"`
 }
 
+// ScholarshipRecommendRequest holds the student's answers. An empty answer never rules a scholarship out.
 type ScholarshipRecommendRequest struct {
-	EducationLevel    string   `json:"educationLevel"`
-	StudyMode         string   `json:"studyMode"`
-	AcademicScoreType string   `json:"academicScoreType"`
-	AcademicScore     string   `json:"academicScore"`
-	FieldOfStudy      string   `json:"fieldOfStudy"`
-	WillingEssay      string   `json:"willingEssay"`
-	WillingInterview  string   `json:"willingInterview"`
-	WillingGpa        string   `json:"willingGpa"`
-	Province          string   `json:"province"`
-	District          string   `json:"district"`
-	StudyLocation     string   `json:"studyLocation"`
-	Category          string   `json:"category"`
-	Gender            string   `json:"gender"`
-	Income            string   `json:"income"`
-	Talents           []string `json:"talents"`
-	Achievements      []string `json:"achievements"`
-	Involvement       []string `json:"involvement"`
+	Level     string   `json:"level"`     // "+2", "Bachelor" or "Master"
+	Study     string   `json:"study"`     // "nepal", "abroad" or "both"
+	Countries []string `json:"countries"` // empty means any
+	Stage     string   `json:"stage"`     // "new", "first" or "later"
+	School    string   `json:"school"`    // "public" or "private"
+	Work      string   `json:"work"`      // years after the Bachelor: "0", "2" or "3"
+	Field     string   `json:"field"`
+	GPA       float64  `json:"gpa"`
+	Province  string   `json:"province"`
+	Age       string   `json:"age"`
+	Income    string   `json:"income"` // "low", "mid", "up" or "high"
+	Groups    []string `json:"groups"`
+	Passport  string   `json:"passport"`
+	English   string   `json:"english"`
+	Gap       string   `json:"gap"`
+	Will      []string `json:"will"`
+	Done      []string `json:"done"`
 }
 
 type ScholarshipRecommendResponse struct {
 	Scholarships []RecommendResult `json:"scholarships"`
 }
 
+// RecommendResultBreakdown scores each part out of 100.
 type RecommendResultBreakdown struct {
-	EducationLevel       int `json:"educationLevel"`
-	FieldOfStudy         int `json:"fieldOfStudy"`
-	Location             int `json:"location"`
-	FinancialFit         int `json:"financialFit"`
-	StudyLocation        int `json:"studyLocation"`
-	CategoryGender       int `json:"categoryGender"`
-	GPAMatch             int `json:"gpaMatch"`
-	Willingness          int `json:"willingness"`
-	Talents              int `json:"talents"`
-	Achievements         int `json:"achievements"`
-	ProfileCompatibility int `json:"profileCompatibility,omitempty"`
+	Course  int `json:"course"`
+	Marks   int `json:"marks"`
+	Studies int `json:"studies"`
+	About   int `json:"about"`
+	Ready   int `json:"ready"`
+	Time    int `json:"time"`
+}
+
+type RecommendReason struct {
+	OK   bool   `json:"ok"`
+	Text string `json:"text"`
 }
 
 type RecommendResult struct {
-	ID              uint                    `json:"id"`
-	Slug            string                  `json:"slug"`
-	Title           string                  `json:"title"`
-	Provider        string                  `json:"provider"`
-	ProviderType    string                  `json:"providerType"`
-	Coverage        string                  `json:"coverage"`
-	Deadline        string                  `json:"deadline"`
-	Description     string                  `json:"description"`
-	DegreeLevel     string                  `json:"degreeLevel"`
-	FundingType     string                  `json:"fundingType"`
-	ScholarshipType string                  `json:"scholarshipType"`
-	ImageURL        string                  `json:"imageUrl"`
-	TagColorClass   string                  `json:"tagColorClass"`
-	Score           int                     `json:"score"`
+	ID              uint                     `json:"id"`
+	Slug            string                   `json:"slug"`
+	Title           string                   `json:"title"`
+	Provider        string                   `json:"provider"`
+	Place           string                   `json:"place"`
+	Abroad          bool                     `json:"abroad"`
+	Award           string                   `json:"award"`
+	Deadline        string                   `json:"deadline"`
+	DaysLeft        *int                     `json:"days_left"` // null without a deadline
+	DegreeLevel     string                   `json:"degree_level"`
+	FundingType     string                   `json:"funding_type"`
+	ScholarshipType string                   `json:"scholarship_type"`
+	Courses         []string                 `json:"courses"`
+	OpenToAll       bool                     `json:"open_to_all"` // any course counts
+	Seats           int                      `json:"seats"`
+	About           string                   `json:"about"`
+	Rules           []string                 `json:"rules"`
+	Needs           []string                 `json:"needs"` // "entrance", "interview", "essay", "english"
+	Documents       []string                 `json:"documents"`
+	Steps           []DetailField            `json:"steps"`
+	Dates           []DetailField            `json:"dates"`
+	ApplyLink       string                   `json:"apply_link"`
+	Fits            bool                     `json:"fits"` // no rule shuts the student out
+	Score           int                      `json:"score"`
+	Reasons         []RecommendReason        `json:"reasons"` // broken rules first
 	Breakdown       RecommendResultBreakdown `json:"breakdown"`
 }
-
