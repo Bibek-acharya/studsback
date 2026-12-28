@@ -435,6 +435,7 @@ func (h *Handler) AdminListResources(c *gin.Context) {
 		Type:   c.Query("type"),
 		Course: c.Query("course"),
 		Year:   c.Query("year"),
+		Status: c.Query("status"),
 		Facets: FacetFiltersFromQuery(c),
 	}
 

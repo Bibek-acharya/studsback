@@ -40,6 +40,10 @@ type ResourceFilters struct {
 	// approval filter is dropped — a public list that could be widened into
 	// showing unreviewed uploads is the one failure this column invites.
 	ApprovalStatus string
+	// Status is the admin list's "published" or "draft" filter. Both mean an
+	// approved row: a student upload in moderation is neither. Anything else is
+	// ignored, and PublishedOnly wins over it as it does over ApprovalStatus.
+	Status string
 	// PublishedOnly restricts the query to published rows. The public list
 	// sets it; the admin list leaves it false so drafts and pending rows stay
 	// visible.
@@ -63,6 +67,8 @@ func (r *Repository) buildQuery(filters ResourceFilters) *gorm.DB {
 		q = q.Where("is_published = ?", true)
 	} else if filters.ApprovalStatus != "" {
 		q = q.Where("approval_status = ?", filters.ApprovalStatus)
+	} else if filters.Status == "published" || filters.Status == "draft" {
+		q = q.Where("approval_status = ? AND is_published = ?", ApprovalApproved, filters.Status == "published")
 	}
 	if filters.Search != "" {
 		lower := "%" + strings.ToLower(filters.Search) + "%"

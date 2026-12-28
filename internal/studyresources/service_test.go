@@ -235,3 +235,35 @@ func TestNormalizeObjectKey(t *testing.T) {
 		}
 	}
 }
+
+// The admin status filter must agree with the status badge: a student upload in
+// moderation is unpublished but is not a draft.
+func TestFindAll_FiltersByStatus(t *testing.T) {
+	repo := NewRepository(setupTestDB(t))
+	for _, r := range []StudyResource{
+		{Title: "live", IsPublished: true},
+		{Title: "draft"},
+		{Title: "pending", ApprovalStatus: ApprovalPending},
+		{Title: "rejected", ApprovalStatus: ApprovalRejected},
+	} {
+		r.FileName, r.FilePath, r.FileURL = "f", "f", "f"
+		if err := repo.CreateResource(&r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for status, want := range map[string]int64{"published": 1, "draft": 1, "": 4, "bogus": 4} {
+		rows, total, err := repo.FindAll(ResourceFilters{Status: status}, 1, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if total != want {
+			t.Errorf("status %q: total = %d, want %d", status, total, want)
+		}
+		if status == "draft" && (len(rows) != 1 || rows[0].Title != "draft") {
+			t.Errorf("draft filter returned %v", titles(rows))
+		}
+	}
+	if _, total, _ := repo.FindAll(ResourceFilters{Status: "draft", PublishedOnly: true}, 1, 20); total != 1 {
+		t.Errorf("a public read must ignore the draft filter, total = %d", total)
+	}
+}
