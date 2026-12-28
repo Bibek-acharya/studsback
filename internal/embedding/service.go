@@ -117,7 +117,7 @@ func generateEmbeddings(ctx context.Context, texts []string) ([][]float32, error
 	cleaned := make([]string, len(texts))
 	totalChars := 0
 	for i, t := range texts {
-		cleaned[i] = truncateText(strings.TrimSpace(t), 8000)
+		cleaned[i] = truncateText(strings.TrimSpace(t), maxInputChars)
 		totalChars += len(cleaned[i])
 	}
 
@@ -211,6 +211,11 @@ func truncateText(s string, maxChars int) string {
 	}
 	return s
 }
+
+// maxInputChars keeps an input near the model's 512-token context (see
+// docker-compose.yml). Longer text only costs CPU time: on the production CPU a
+// 2,000-token input ran past the client timeout and never produced a vector.
+const maxInputChars = 2000
 
 var embeddingTablesList = []string{"colleges", "courses", "exams", "scholarships", "news", "events", "blogs", "site_pages", "institution_entrances", "institution_users", "universities", "institution_news", "institution_events", "institution_blogs", "provider_news", "provider_events", "provider_blogs", "admission_pages"}
 

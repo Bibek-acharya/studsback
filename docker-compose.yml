@@ -9,11 +9,12 @@ services:
     volumes:
       - ollama_embeddings_data:/root/.ollama
     # The .env file only reaches the backend service (env_file below), so Ollama's
-    # own settings go here: keep the model loaded, and embed with a short context
-    # (queries are short) instead of the 32768-token default (6.3 GB, slow).
+    # own settings go here. The context and thread limits live in the
+    # studsphere-embedding model below: the upstream model sets its own 32768-token
+    # context, which overrides OLLAMA_CONTEXT_LENGTH. Same weights, so existing
+    # vectors stay valid.
     environment:
       OLLAMA_KEEP_ALIVE: "-1"
-      OLLAMA_CONTEXT_LENGTH: "512"
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -27,10 +28,15 @@ services:
           echo "Model pull failed, retrying in 5s..."
           sleep 5
         done
+        printf 'FROM ryanshillington/Qwen3-Embedding-0.6B:latest\nPARAMETER num_ctx 512\nPARAMETER num_thread 3\n' > /tmp/Modelfile
+        until ollama create studsphere-embedding -f /tmp/Modelfile; do
+          echo "Model create failed, retrying in 5s..."
+          sleep 5
+        done
         echo "Embedding model ready"
         wait
     healthcheck:
-      test: ["CMD-SHELL", "ollama list | grep -q ryanshillington/Qwen3-Embedding-0.6B"]
+      test: ["CMD-SHELL", "ollama list | grep -q studsphere-embedding"]
       interval: 15s
       timeout: 10s
       retries: 5
@@ -99,7 +105,7 @@ services:
       # Ollama is used only for embeddings; chat remains OpenRouter-based.
       EMBEDDING_BASE_URL: http://ollama:11434/v1
       EMBEDDING_API_KEY: ollama-local
-      EMBEDDING_MODEL: ryanshillington/Qwen3-Embedding-0.6B:latest
+      EMBEDDING_MODEL: studsphere-embedding
       VECTOR_DIMENSION: 1024
     volumes:
       - ./uploads:/app/uploads

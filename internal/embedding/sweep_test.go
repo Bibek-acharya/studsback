@@ -2,6 +2,7 @@ package embedding
 
 import (
 	"testing"
+	"time"
 
 	"studsphere/backend/internal/shared/config"
 
@@ -64,5 +65,43 @@ func TestSweepTableClearsDeletedAndQueuesStale(t *testing.T) {
 		if _, ok := queued.Load(k); ok {
 			t.Errorf("%s must not be queued", k)
 		}
+	}
+}
+
+// A row that failed must wait before the sweep retries it, wait longer after each
+// failure, and never take a slot from a row that is ready.
+func TestSweepTableSkipsRowsInBackoff(t *testing.T) {
+	prev := config.AppConfig
+	config.AppConfig = &config.Config{EmbeddingEnabled: true}
+	defer func() { config.AppConfig = prev }()
+	resetQueue()
+	defer resetQueue()
+	defer backoff.Delete("courses:3")
+	db := sweepDB(t)
+
+	now := time.Now()
+	recordFailure("courses:3", now)
+	if _, queuedN := sweepTable(db, "courses", 1); queuedN != 1 {
+		t.Fatalf("queued = %d, want 1", queuedN)
+	}
+	if _, ok := queued.Load("courses:3"); ok {
+		t.Error("course 3 just failed and must not be retried yet")
+	}
+	if _, ok := queued.Load("courses:4"); !ok {
+		t.Error("course 4 is ready and must be queued past the failed row")
+	}
+
+	if inBackoff("courses:3", now.Add(retryBase)) {
+		t.Error("course 3 must be retried after the first wait")
+	}
+	recordFailure("courses:3", now)
+	if !inBackoff("courses:3", now.Add(retryBase)) {
+		t.Error("the second wait must be longer than the first")
+	}
+	for range 100 {
+		recordFailure("courses:3", now)
+	}
+	if inBackoff("courses:3", now.Add(retryMax)) || !inBackoff("courses:3", now.Add(retryMax-time.Second)) {
+		t.Error("the wait must stop growing at retryMax")
 	}
 }

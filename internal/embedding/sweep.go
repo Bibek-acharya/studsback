@@ -53,7 +53,8 @@ func sweepAll() {
 
 // sweepTable drops the vector of every soft-deleted row (so deleted data can
 // never be matched, whatever a query forgets to filter) and queues up to limit
-// live rows whose embedding is missing or older than their last edit.
+// live rows whose embedding is missing or older than their last edit, skipping
+// rows still waiting out a recent failure.
 func sweepTable(db *gorm.DB, table string, limit int) (cleared, queuedN int) {
 	res := db.Exec(fmt.Sprintf("UPDATE %s SET embedding = NULL, embedded_at = NULL WHERE deleted_at IS NOT NULL AND embedding IS NOT NULL", table))
 	if res.Error != nil {
@@ -64,11 +65,18 @@ func sweepTable(db *gorm.DB, table string, limit int) (cleared, queuedN int) {
 	var ids []uint
 	if err := db.Table(table).
 		Where("deleted_at IS NULL AND (embedding IS NULL OR embedded_at IS NULL OR embedded_at < updated_at)").
-		Order("id").Limit(limit).Pluck("id", &ids).Error; err != nil {
+		Order("id").Pluck("id", &ids).Error; err != nil {
 		log.Printf("Embedding sweep: listing stale %s failed: %v", table, err)
 		return cleared, 0
 	}
+	now := time.Now()
 	for _, id := range ids {
+		if queuedN == limit {
+			break
+		}
+		if inBackoff(fmt.Sprintf("%s:%v", table, id), now) {
+			continue
+		}
 		EnqueueUpdate(table, id)
 		queuedN++
 	}

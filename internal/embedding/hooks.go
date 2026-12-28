@@ -5,6 +5,7 @@ import (
 	"log"
 	"reflect"
 	"sync"
+	"time"
 
 	"studsphere/backend/internal/shared/config"
 
@@ -28,7 +29,36 @@ var (
 	queue      = make(chan updateJob, 256)
 	queued     sync.Map
 	workerOnce sync.Once
+	backoff    sync.Map // "table:id" -> retryState, failed rows only
 )
+
+const (
+	retryBase = time.Hour
+	retryMax  = 24 * time.Hour
+)
+
+type retryState struct {
+	failures int
+	next     time.Time
+}
+
+// recordFailure doubles the wait before the sweeper retries a row, so a row that
+// cannot be embedded does not keep the CPU busy forever.
+// shortcut: kept in memory, so a restart retries every failed row once; store it
+// on the row if restarts become frequent.
+func recordFailure(key string, now time.Time) {
+	var st retryState
+	if v, ok := backoff.Load(key); ok {
+		st = v.(retryState)
+	}
+	wait := min(retryBase<<min(st.failures, 5), retryMax)
+	backoff.Store(key, retryState{failures: st.failures + 1, next: now.Add(wait)})
+}
+
+func inBackoff(key string, now time.Time) bool {
+	v, ok := backoff.Load(key)
+	return ok && now.Before(v.(retryState).next)
+}
 
 // EnqueueUpdate schedules an async embedding refresh for one row.
 // Dedup collapses bursts of edits to the same row into one pending job.
@@ -64,7 +94,8 @@ func startWorker() {
 }
 
 func processUpdate(job updateJob) {
-	defer queued.Delete(fmt.Sprintf("%s:%v", job.table, job.id))
+	key := fmt.Sprintf("%s:%v", job.table, job.id)
+	defer queued.Delete(key)
 	db := config.GetDB()
 	if db == nil {
 		return
@@ -88,8 +119,10 @@ func processUpdate(job updateJob) {
 	vec, err := GenerateEmbedding(text)
 	if err != nil {
 		log.Printf("Embedding worker: failed to embed %s id=%v: %v", job.table, job.id, err)
+		recordFailure(key, time.Now())
 		return
 	}
+	backoff.Delete(key)
 	db.Exec(fmt.Sprintf("UPDATE %s SET embedding = '%s'::vector, embedded_at = now() WHERE id = ?", job.table, Float32SliceToPgVector(vec)), job.id)
 }
 
