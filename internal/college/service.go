@@ -562,7 +562,7 @@ func min(a, b int) int {
 
 func buildCollegeResponse(college College) CollegeResponse {
 	affiliation := college.Affiliation
-	if len(college.UniversityAffiliations) > 0 {
+	if affiliation == "" && len(college.UniversityAffiliations) > 0 {
 		var uniIDs []uint
 		if err := json.Unmarshal(college.UniversityAffiliations, &uniIDs); err == nil && len(uniIDs) > 0 {
 			affiliation = fmt.Sprintf("University IDs: %v", uniIDs)
@@ -647,11 +647,11 @@ func parseJSONField(data []byte, fallback interface{}) interface{} {
 
 // Comparison History methods
 
-func (s *Service) ValidateCollegeExists(collegeID uint) error {
+func (s *Service) ValidateCollegeExists(collegeID int64) error {
 	return s.repo.ValidateCollegeExists(collegeID)
 }
 
-func (s *Service) LogComparison(college1ID, college2ID uint, college1Name, college2Name string) error {
+func (s *Service) LogComparison(college1ID, college2ID int64, college1Name, college2Name string) error {
 	return s.repo.LogComparison(college1ID, college2ID, college1Name, college2Name)
 }
 

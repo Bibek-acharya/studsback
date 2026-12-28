@@ -17,18 +17,14 @@ type CollegeMapDTO struct {
 	Phone     string      `json:"phone,omitempty"`
 }
 
+// CollegeRecommendationBreakdown scores each part out of 100. A null part has no data behind it.
 type CollegeRecommendationBreakdown struct {
-	StudentType          int `json:"studentType"`
-	PreferredField       int `json:"preferredField"`
-	Location             int `json:"location"`
-	Budget               int `json:"budget"`
-	FinancialAid         int `json:"financialAid"`
-	AcademicsVsCampus    int `json:"academicsVsCampus"`
-	Activities           int `json:"activities"`
-	Facilities           int `json:"facilities"`
-	Reputation           int `json:"reputation"`
-	ClassSize            int `json:"classSize,omitempty"`
-	ProfileCompatibility int `json:"profileCompatibility,omitempty"`
+	Course  int  `json:"course"`
+	Fees    *int `json:"fees"`
+	Place   *int `json:"place"`
+	Quality *int `json:"quality"`
+	Type    int  `json:"type"`
+	Campus  *int `json:"campus"`
 }
 
 type CreateCollegeRequest struct {
@@ -217,35 +213,59 @@ type CollegeFilterCountsResponse struct {
 	Popular         int64            `json:"popular"`
 }
 
+// CollegeRecommenderRequest holds the student's answers. An empty answer never counts against a college.
 type CollegeRecommenderRequest struct {
-	StudentType          string `json:"student_type"`
-	// ponytail: knows_course collected; ignored until a scoring reason exists
-	KnowsCourse          string `json:"knows_course"`
-	PreferredField       string `json:"preferred_field"`
-	ReputationImportance string `json:"reputation_importance"`
-	FinancialSupport     string `json:"financial_support"`
-	YearlyBudget         string `json:"yearly_budget"`
-	Province             string `json:"province"`
-	District             string `json:"district"`
-	Setting              string `json:"setting"`
-	ClassSize            string `json:"class_size"`
-	AcademicsVsCampus    string `json:"academics_vs_campus"`
-	ActivitiesImportance string `json:"activities_importance"`
-	FacilityChoice       string `json:"facility_choice"`
-	TuitionFactor        string `json:"tuition_factor"`
+	Level      string   `json:"level" binding:"required,oneof=+2 Bachelor Master"`
+	Before     string   `json:"before"`
+	Goal       string   `json:"goal"`
+	Work       string   `json:"work"`
+	Field      string   `json:"field"`
+	Like       string   `json:"like"`
+	GPA        float64  `json:"gpa" binding:"min=0,max=4"`
+	Budget     int      `json:"budget" binding:"required,min=1"` // rupees a year, without hostel
+	Aid        string   `json:"aid"`
+	Province   string   `json:"province"`
+	District   string   `json:"district"`
+	Stay       string   `json:"stay"`
+	Trip       string   `json:"trip"`
+	Shift      string   `json:"shift"`
+	Type       string   `json:"type"`
+	University string   `json:"university"`
+	Care       []string `json:"care" binding:"max=3"`
+	Must       []string `json:"must" binding:"max=9,dive,oneof=library computer science wifi cafe sports bus hall clubs"`
+}
+
+type CollegeRecommendationReason struct {
+	OK   bool   `json:"ok"`
+	Text string `json:"text"`
+}
+
+type CollegeRecommendationCourse struct {
+	Name     string `json:"name"`
+	CanApply string `json:"can_apply"` // yes, check or no
 }
 
 type CollegeRecommendationResult struct {
-	ID         uint                           `json:"id"`
-	Name       string                         `json:"name"`
-	Location   string                         `json:"location"`
-	Type       string                         `json:"type"`
-	Logo       string                         `json:"logo"`
-	Verified   bool                           `json:"verified"`
-	Tuiton     string                         `json:"tuition"`
-	MatchScore int                            `json:"match_score"`
-	Reasons    []string                       `json:"reasons"`
-	Breakdown  CollegeRecommendationBreakdown `json:"breakdown,omitempty"`
+	ID            int64                          `json:"id"` // negative: an institution account with no college row
+	InstitutionID uint                           `json:"institution_id,omitempty"`
+	Name          string                         `json:"name"`
+	Location      string                         `json:"location"`
+	Type          string                         `json:"type"`
+	Logo          string                         `json:"logo"`
+	Verified      bool                           `json:"verified"`
+	Affiliation   string                         `json:"affiliation"`
+	Rating        float64                        `json:"rating"`
+	Reviews       int                            `json:"reviews"`
+	Course        string                         `json:"course"`
+	YearlyFee     int                            `json:"yearly_fee"` // 0 when not listed
+	Duration      string                         `json:"duration"`
+	ClassTime     string                         `json:"class_time"`
+	CanApply      string                         `json:"can_apply"`
+	Hostel        bool                           `json:"hostel"`
+	Courses       []CollegeRecommendationCourse  `json:"courses"` // every course at the asked level
+	MatchScore    int                            `json:"match_score"`
+	Reasons       []CollegeRecommendationReason  `json:"reasons"`
+	Breakdown     CollegeRecommendationBreakdown `json:"breakdown"`
 }
 
 type CollegeRecommendResponse struct {

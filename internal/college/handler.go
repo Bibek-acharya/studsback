@@ -151,18 +151,14 @@ func (h *Handler) GetCollegeByID(c *gin.Context) {
 }
 
 func (h *Handler) CompareColleges(c *gin.Context) {
-	college1ID, err1 := strconv.ParseUint(c.Query("college1_id"), 10, 64)
-	college2ID, err2 := strconv.ParseUint(c.Query("college2_id"), 10, 64)
+	college1ID, err1 := strconv.ParseInt(c.Query("college1_id"), 10, 64)
+	college2ID, err2 := strconv.ParseInt(c.Query("college2_id"), 10, 64)
 	if err1 != nil || err2 != nil || college1ID == 0 || college2ID == 0 {
 		response.Error(c, http.StatusBadRequest, "Valid college1_id and college2_id are required")
 		return
 	}
-	if college1ID == college2ID {
-		response.Error(c, http.StatusBadRequest, "Cannot compare a college with itself")
-		return
-	}
 
-	result, err := h.service.CompareColleges(uint(college1ID), uint(college2ID))
+	result, err := h.service.CompareColleges(college1ID, college2ID)
 	if err != nil {
 		response.Error(c, http.StatusNotFound, err.Error())
 		return
@@ -329,14 +325,7 @@ func (h *Handler) RecommendColleges(c *gin.Context) {
 		return
 	}
 
-	var userID *uint
-	if uid, exists := c.Get("user_id"); exists && uid != nil {
-		if id, ok := uid.(uint); ok && id > 0 {
-			userID = &id
-		}
-	}
-
-	recommendations, err := h.service.RecommendColleges(req, userID)
+	recommendations, err := h.service.RecommendColleges(req)
 	if err != nil {
 		response.Error(c, 500, "Failed to get recommendations")
 		return
@@ -344,14 +333,16 @@ func (h *Handler) RecommendColleges(c *gin.Context) {
 
 	// Structured log for future accuracy measurement: student inputs + top-10
 	// result IDs with scores. One line, no DB writes.
+	type match struct {
+		ID    int64 `json:"id"`
+		Score int   `json:"score"`
+	}
 	logPayload := struct {
-		Inputs   CollegeRecommenderRequest `json:"inputs"`
-		Top10    []CollegeRecommendationResult `json:"top10"`
+		Inputs CollegeRecommenderRequest `json:"inputs"`
+		Top10  []match                   `json:"top10"`
 	}{Inputs: req}
-	if len(recommendations) > 10 {
-		logPayload.Top10 = recommendations[:10]
-	} else {
-		logPayload.Top10 = recommendations
+	for _, r := range recommendations[:min(len(recommendations), 10)] {
+		logPayload.Top10 = append(logPayload.Top10, match{r.ID, r.MatchScore})
 	}
 	if line, err := json.Marshal(logPayload); err == nil {
 		log.Printf("college_recommendation: %s", line)
@@ -470,8 +461,8 @@ func (h *Handler) UpdateInstitutionCollegeLocation(c *gin.Context) {
 // Comparison History handlers
 
 type LogComparisonRequest struct {
-	College1ID   uint   `json:"college1_id" binding:"required"`
-	College2ID   uint   `json:"college2_id" binding:"required"`
+	College1ID   int64  `json:"college1_id" binding:"required"`
+	College2ID   int64  `json:"college2_id" binding:"required"`
 	College1Name string `json:"college1_name" binding:"required"`
 	College2Name string `json:"college2_name" binding:"required"`
 }

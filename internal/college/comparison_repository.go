@@ -31,7 +31,9 @@ type comparisonReviewRow struct {
 	CreatedAt time.Time
 }
 
-func (r *Repository) BuildComparisonCollege(college College) (ComparisonCollege, error) {
+// BuildComparisonCollege takes institutionID only for an account with no college row;
+// otherwise the account is the one linked to the college.
+func (r *Repository) BuildComparisonCollege(college College, institutionID uint) (ComparisonCollege, error) {
 	result := ComparisonCollege{
 		College:      buildCollegeResponse(college),
 		Facilities:   []string{},
@@ -43,10 +45,14 @@ func (r *Repository) BuildComparisonCollege(college College) (ComparisonCollege,
 		_ = json.Unmarshal(college.Amenities, &result.Facilities)
 	}
 
+	account, accountID := "college_id = ?", college.ID
+	if institutionID > 0 {
+		account, accountID = "id = ?", institutionID
+	}
 	var institution comparisonInstitution
 	instErr := r.db.Table("institution_users").
 		Select("id, logo_url, verified, claimed, COALESCE(organization_type, '') AS organization_type, profile_data").
-		Where("(college_id = ? OR id = ?) AND deleted_at IS NULL", college.ID, college.ID).
+		Where(account+" AND deleted_at IS NULL", accountID).
 		Order("verified DESC, claimed DESC, id ASC").
 		First(&institution).Error
 	if instErr == nil {
@@ -130,7 +136,9 @@ func applyInstitutionProfile(result *ComparisonCollege, raw []byte) {
 
 func (r *Repository) applyComparisonReviews(result *ComparisonCollege, collegeID, institutionID uint) error {
 	query := r.db.Table("reviews").Where("is_published = ? AND deleted_at IS NULL", true)
-	if institutionID > 0 {
+	if collegeID == 0 {
+		query = query.Where("institution_id = ?", institutionID)
+	} else if institutionID > 0 {
 		query = query.Where("college_id = ? OR institution_id = ?", collegeID, institutionID)
 	} else {
 		query = query.Where("college_id = ?", collegeID)

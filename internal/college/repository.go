@@ -11,7 +11,6 @@ import (
 
 	"studsphere/backend/internal/institution"
 	"studsphere/backend/internal/shared/utils"
-	"studsphere/backend/internal/studentprefs"
 )
 
 type Repository struct {
@@ -271,12 +270,17 @@ func (r *Repository) FindByID(id uint) (*College, error) {
 	return &college, nil
 }
 
-// FindByIDOrInstitutionID resolves legacy comparison records that stored an
-// institution_users ID instead of the corresponding colleges ID.
-func (r *Repository) FindByIDOrInstitutionID(id uint) (*College, error) {
-	college, err := r.FindByID(id)
-	if err == nil {
-		return college, nil
+// FindForComparison resolves a comparison ID: positive for a college, negative for
+// an institution account, since the two tables number their rows separately. The
+// second result is the account's ID when it has no college row. A positive ID with
+// no college falls back to the account, for links and history saved before the sign.
+func (r *Repository) FindForComparison(id int64) (*College, uint, error) {
+	if id > 0 {
+		if college, err := r.FindByID(uint(id)); err == nil {
+			return college, 0, nil
+		}
+	} else {
+		id = -id
 	}
 
 	var institution struct {
@@ -292,19 +296,19 @@ func (r *Repository) FindByIDOrInstitutionID(id uint) (*College, error) {
 		Select("id, college_id, institution_name, district, affiliation, logo_url, about").
 		Where("id = ? AND deleted_at IS NULL", id).
 		First(&institution).Error; err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if institution.CollegeID > 0 {
-		return r.FindByID(institution.CollegeID)
+		college, err := r.FindByID(institution.CollegeID)
+		return college, 0, err
 	}
 	return &College{
-		ID:          institution.ID,
 		Name:        institution.InstitutionName,
 		Location:    institution.District,
 		Affiliation: institution.Affiliation,
 		ImageURL:    institution.LogoURL,
 		Description: institution.About,
-	}, nil
+	}, institution.ID, nil
 }
 
 func (r *Repository) Create(college *College) error {
@@ -405,76 +409,6 @@ type ReviewAgg struct {
 	Reviews   int
 }
 
-// InstitutionPrefs holds preference data from an institution user
-type InstitutionPrefs struct {
-	CollegeID   uint
-	Preferences map[string]interface{}
-}
-
-// FindInstitutionPreferencesByIDs returns institution preferences keyed by institution_users.id
-func (r *Repository) FindInstitutionPreferencesByIDs(userIDs []uint) (map[uint]InstitutionPrefs, error) {
-	type row struct {
-		UserID      uint   `gorm:"column:id"`
-		Preferences string `gorm:"column:preferences"`
-	}
-	var rows []row
-	err := r.db.Table("institution_users").
-		Select("id, preferences::text as preferences").
-		Where("id IN ?", userIDs).
-		Where("preferences IS NOT NULL").
-		Where("deleted_at IS NULL").
-		Find(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[uint]InstitutionPrefs, len(rows))
-	for _, r := range rows {
-		var prefs map[string]interface{}
-		if err := json.Unmarshal([]byte(r.Preferences), &prefs); err == nil {
-			result[r.UserID] = InstitutionPrefs{
-				CollegeID:   r.UserID,
-				Preferences: prefs,
-			}
-		}
-	}
-	return result, nil
-}
-
-// FindInstitutionPreferencesByCollegeIDs returns institution preferences keyed by college_id
-func (r *Repository) FindInstitutionPreferencesByCollegeIDs(collegeIDs []uint) (map[uint]InstitutionPrefs, error) {
-	type row struct {
-		CollegeID   uint   `gorm:"column:college_id"`
-		Preferences string `gorm:"column:preferences"`
-	}
-	var rows []row
-	err := r.db.Table("institution_users").
-		Select("college_id, preferences::text as preferences").
-		Where("college_id IN ?", collegeIDs).
-		Where("college_id > 0").
-		Where("preferences IS NOT NULL").
-		Where("deleted_at IS NULL").
-		Find(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[uint]InstitutionPrefs, len(rows))
-	for _, r := range rows {
-		var prefs map[string]interface{}
-		if err := json.Unmarshal([]byte(r.Preferences), &prefs); err != nil {
-			continue
-		}
-		// The preferences are nested under "preferences" key in the JSONB
-		if inner, ok := prefs["preferences"].(map[string]interface{}); ok {
-			prefs = inner
-		}
-		result[r.CollegeID] = InstitutionPrefs{
-			CollegeID:   r.CollegeID,
-			Preferences: prefs,
-		}
-	}
-	return result, nil
-}
-
 // FindReviewAggregations returns rating and review count for the given college IDs
 func (r *Repository) FindReviewAggregations(collegeIDs []uint) (map[uint]ReviewAgg, error) {
 	type row struct {
@@ -568,82 +502,6 @@ func (r *Repository) FindFeatured(limit int) ([]College, error) {
 	return colleges, err
 }
 
-func (r *Repository) FindAllForRecommendation(limit int) ([]College, error) {
-	var colleges []College
-	err := r.db.Model(&College{}).
-		Where("deleted_at IS NULL").
-		Order("rating DESC NULLS LAST, reviews DESC").
-		Limit(limit).
-		Find(&colleges).Error
-	if err != nil {
-		return nil, err
-	}
-
-	if len(colleges) > 0 {
-		return colleges, nil
-	}
-
-	// Fallback: build College records from approved institution_users
-	type instRow struct {
-		ID               uint    `gorm:"column:id"`
-		InstitutionName  string  `gorm:"column:institution_name"`
-		District         string  `gorm:"column:district"`
-		Province         string  `gorm:"column:province"`
-		OrganizationType string  `gorm:"column:organization_type"`
-		About            string  `gorm:"column:about"`
-		LogoURL          string  `gorm:"column:logo_url"`
-		ProfileData      *string `gorm:"column:profile_data"`
-		WebsiteURL       string  `gorm:"column:website_url"`
-		Affiliation      string  `gorm:"column:affiliation"`
-		Featured         bool    `gorm:"column:featured"`
-		Verified         bool    `gorm:"column:verified"`
-	}
-
-	var rows []instRow
-	err = r.db.Table("institution_users").
-		Select("id, institution_name, district, province, organization_type, about, logo_url, profile_data, website_url, affiliation, featured, verified").
-		Where("status = ?", "approved").
-		Where("deleted_at IS NULL").
-		Order("featured DESC, id DESC").
-		Limit(limit).
-		Find(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-
-	colleges = make([]College, 0, len(rows))
-	for _, row := range rows {
-		loc := row.District
-		if loc == "" {
-			loc = row.Province
-		}
-		colType := row.OrganizationType
-		if colType == "" {
-			colType = "Private"
-		}
-		c := College{
-			ID:               row.ID,
-			Name:             row.InstitutionName,
-			FullName:         row.InstitutionName,
-			Location:         loc,
-			Affiliation:      row.Affiliation,
-			CollegeType:      colType,
-			Verified:         row.Verified,
-			Featured:         row.Featured,
-			Description:      row.About,
-			Website:          row.WebsiteURL,
-			ImageURL:         row.LogoURL,
-			AcademicFitScore: 5,
-			CampusLifeScore:  5,
-			CareerFitScore:   5,
-			BalancedFitScore: 5,
-		}
-		colleges = append(colleges, c)
-	}
-
-	return colleges, nil
-}
-
 func parseTypes(typeStr string) []string {
 	typeAlias := map[string]string{
 		"ct_private":     "Private",
@@ -709,7 +567,8 @@ func applyFacetSearchFilter(query *gorm.DB, ids []string) *gorm.DB {
 		return query
 	}
 
-	searchField := "CAST(featured_programs AS TEXT) || ' ' || CAST(courses AS TEXT) || ' ' || CAST(programs_list AS TEXT) || ' ' || CAST(admissions AS TEXT) || ' ' || description"
+	// CONCAT_WS skips NULLs; with || one empty column hid the college from every filter.
+	searchField := "CONCAT_WS(' ', CAST(featured_programs AS TEXT), CAST(courses AS TEXT), CAST(programs_list AS TEXT), CAST(admissions AS TEXT), description)"
 	return applyMultiILIKEFilter(query, searchField, keywords)
 }
 
@@ -757,69 +616,6 @@ func extractCollegeMinFee(college College) (int, bool) {
 
 func parseFloat(s string) (float64, error) {
 	return strconv.ParseFloat(s, 64)
-}
-
-func (r *Repository) GetCollegeProfileForRecommendation(userID uint) (*CollegeProfileData, error) {
-	type rawEntry struct {
-		Level  string
-		Stream string
-		Grade  string
-	}
-	var entries []rawEntry
-	if err := r.db.Table("education_entries").
-		Where("user_id = ?", userID).
-		Select("level, stream, grade").
-		Find(&entries).Error; err != nil {
-		return nil, err
-	}
-
-	saved, err := studentprefs.Load(r.db, userID)
-	if err != nil {
-		return nil, err
-	}
-	rawPreferences, err := json.Marshal(saved)
-	if err != nil {
-		return nil, err
-	}
-
-	type bookmarkRow struct {
-		Field string
-	}
-	var bookmarks []bookmarkRow
-	r.db.Table("bookmarks").
-		Select("DISTINCT field").
-		Where("user_id = ? AND entity_type = 'college'", userID).
-		Scan(&bookmarks)
-
-	eduEntries := make([]CollegeEducationEntry, 0, len(entries))
-	for _, e := range entries {
-		eduEntries = append(eduEntries, CollegeEducationEntry{
-			Level:  e.Level,
-			Stream: e.Stream,
-			Grade:  e.Grade,
-		})
-	}
-
-	var prefs *CollegePreferences
-	if saved != nil {
-		var p CollegePreferences
-		if err := json.Unmarshal(rawPreferences, &p); err == nil {
-			prefs = &p
-		}
-	}
-
-	fields := make([]string, 0, len(bookmarks))
-	for _, b := range bookmarks {
-		if b.Field != "" {
-			fields = append(fields, b.Field)
-		}
-	}
-
-	return &CollegeProfileData{
-		EducationEntries: eduEntries,
-		Preferences:      prefs,
-		BookmarkedFields: fields,
-	}, nil
 }
 
 func mapAdmissionLevel(level string) string {
@@ -1082,12 +878,12 @@ func (r *Repository) GetFilterCounts(level string) (*CollegeFilterCountsResponse
 
 // Comparison History methods
 
-func (r *Repository) ValidateCollegeExists(collegeID uint) error {
-	_, err := r.FindByIDOrInstitutionID(collegeID)
+func (r *Repository) ValidateCollegeExists(collegeID int64) error {
+	_, _, err := r.FindForComparison(collegeID)
 	return err
 }
 
-func (r *Repository) LogComparison(college1ID, college2ID uint, college1Name, college2Name string) error {
+func (r *Repository) LogComparison(college1ID, college2ID int64, college1Name, college2Name string) error {
 	// Normalize: always store smaller ID first to avoid duplicate pairs
 	c1ID, c2ID := college1ID, college2ID
 	c1Name, c2Name := college1Name, college2Name
@@ -1116,10 +912,10 @@ func (r *Repository) LogComparison(college1ID, college2ID uint, college1Name, co
 }
 
 type PopularComparison struct {
-	College1ID      uint   `json:"college1_id"`
+	College1ID      int64  `json:"college1_id"`
 	College1Name    string `json:"college1_name"`
 	College1LogoURL string `json:"college1_logo_url"`
-	College2ID      uint   `json:"college2_id"`
+	College2ID      int64  `json:"college2_id"`
 	College2Name    string `json:"college2_name"`
 	College2LogoURL string `json:"college2_logo_url"`
 	Count           int    `json:"count"`
