@@ -140,24 +140,27 @@ type PublicMockTestSummaryDTO struct {
 // correct_option_id, no is_correct and no explanation field anywhere in this
 // graph: an unauthenticated client can never learn the answer key from it.
 type PublicMockTestDetailDTO struct {
-	ID              uint                    `json:"id"`
-	Title           string                  `json:"title"`
-	Description     string                  `json:"description"`
-	Course          string                  `json:"course"`
-	Year            string                  `json:"year"`
-	DurationMinutes int                     `json:"duration_minutes"`
-	Level           string                  `json:"level"`
-	Faculty         string                  `json:"faculty"`
-	Subject         string                  `json:"subject"`
-	Board           string                  `json:"board"`
-	TestType        string                  `json:"test_type"`
-	Difficulty      string                  `json:"difficulty"`
-	Views           int                     `json:"views"`
-	QuestionCount   int                     `json:"question_count"`
-	TotalMarks      int                     `json:"total_marks"`
-	CreatedAt       string                  `json:"created_at"`
-	UpdatedAt       string                  `json:"updated_at"`
-	Questions       []PublicMockQuestionDTO `json:"questions"`
+	ID              uint   `json:"id"`
+	Title           string `json:"title"`
+	Description     string `json:"description"`
+	Course          string `json:"course"`
+	Year            string `json:"year"`
+	DurationMinutes int    `json:"duration_minutes"`
+	Level           string `json:"level"`
+	Faculty         string `json:"faculty"`
+	Subject         string `json:"subject"`
+	Board           string `json:"board"`
+	TestType        string `json:"test_type"`
+	Difficulty      string `json:"difficulty"`
+	Views           int    `json:"views"`
+	QuestionCount   int    `json:"question_count"`
+	TotalMarks      int    `json:"total_marks"`
+	Attempts        int    `json:"attempts"`
+	// AveragePercent is the mean score of every attempt, 0 when there are none.
+	AveragePercent int                     `json:"average_percent"`
+	CreatedAt      string                  `json:"created_at"`
+	UpdatedAt      string                  `json:"updated_at"`
+	Questions      []PublicMockQuestionDTO `json:"questions"`
 }
 
 type PublicMockQuestionDTO struct {
@@ -192,11 +195,15 @@ type QuestionResultDTO struct {
 }
 
 type SubmitResultDTO struct {
-	AttemptID         uint                `json:"attempt_id"`
-	MockTestID        uint                `json:"mock_test_id"`
-	Score             int                 `json:"score"`
-	TotalQuestions    int                 `json:"total_questions"`
-	AnsweredQuestions int                 `json:"answered_questions"`
-	ScorePercent      float64             `json:"score_percent"`
-	Results           []QuestionResultDTO `json:"results"`
+	AttemptID         uint    `json:"attempt_id"`
+	MockTestID        uint    `json:"mock_test_id"`
+	Score             int     `json:"score"`
+	TotalQuestions    int     `json:"total_questions"`
+	AnsweredQuestions int     `json:"answered_questions"`
+	ScorePercent      float64 `json:"score_percent"`
+	// RankToday places this attempt among the students who took the test today
+	// (Nepal time). Set only right after a submission, never on a stored attempt.
+	RankToday   int                 `json:"rank_today,omitempty"`
+	RankedToday int                 `json:"ranked_today,omitempty"`
+	Results     []QuestionResultDTO `json:"results"`
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"studsphere/backend/internal/shared/sanitize"
@@ -143,6 +144,10 @@ func (s *Service) GetPublishedTest(id uint) (*MockTest, error) {
 // not there.
 func (s *Service) ServePublicTest(test *MockTest) *PublicMockTestDetailDTO {
 	detail := toPublicDetail(test)
+	// Decoration on the start page: without it the client just leaves it out.
+	if avg, err := s.repo.AveragePercent(test.ID); err == nil {
+		detail.AveragePercent = avg
+	}
 	// View counting is best-effort analytics.
 	_ = s.repo.IncrementViews(test.ID)
 	return &detail
@@ -260,6 +265,9 @@ func (s *Service) DeleteTest(id uint) error {
 	}
 	return s.repo.DeleteTest(id)
 }
+
+// nepalTime is Asia/Kathmandu as a fixed offset (no DST).
+var nepalTime = time.FixedZone("Asia/Kathmandu", 5*3600+45*60)
 
 // ------------------------------------------------------------------ grading
 
@@ -383,6 +391,14 @@ func (s *Service) SubmitTest(id, userID uint, answers []AnswerInput) (*SubmitRes
 		return nil, err
 	}
 	result.AttemptID = attempt.ID
+	// The attempt is saved and graded; a missing rank must not fail it.
+	now := time.Now().In(nepalTime)
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, nepalTime)
+	if rank, students, err := s.repo.RankSince(attempt, midnight); err != nil {
+		log.Printf("mocktests: could not rank attempt %d: %v", attempt.ID, err)
+	} else {
+		result.RankToday, result.RankedToday = rank, students
+	}
 	return &result, nil
 }
 
@@ -542,6 +558,7 @@ func toPublicDetail(test *MockTest) PublicMockTestDetailDTO {
 		Views:           test.Views,
 		QuestionCount:   len(test.Questions),
 		TotalMarks:      len(test.Questions),
+		Attempts:        test.Attempts,
 		CreatedAt:       formatTime(test.CreatedAt),
 		UpdatedAt:       formatTime(test.UpdatedAt),
 		Questions:       make([]PublicMockQuestionDTO, 0, len(test.Questions)),

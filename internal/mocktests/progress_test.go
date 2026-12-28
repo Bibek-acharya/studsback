@@ -1,6 +1,9 @@
 package mocktests
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestProgressForUserSummarisesOnlyThatStudent(t *testing.T) {
 	db := setupTestDB(t)
@@ -92,5 +95,44 @@ func TestProgressReportsTheBestScore(t *testing.T) {
 	}
 	if got.BestPercent != 90 {
 		t.Fatalf("best = %d, want 90", got.BestPercent)
+	}
+}
+
+func TestSubmitRanksAgainstTodaysOtherStudents(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewRepository(db)
+	svc := NewService(repo)
+	test := createTest(t, svc, "Ranked")
+	add := func(user uint, score int, at time.Time) {
+		t.Helper()
+		if err := db.Create(&MockAttempt{MockTestID: test.ID, UserID: user, Score: score, TotalQuestions: 4, CreatedAt: at}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	add(8, 4, now) // ahead, twice, but one student
+	add(8, 4, now)
+	add(9, 0, now)                     // behind
+	add(10, 4, now.Add(-48*time.Hour)) // ahead, but not today
+	add(7, 4, now)                     // the student's own better run
+
+	q := test.Questions[0]
+	result, err := svc.SubmitTest(test.ID, 7, []AnswerInput{{QuestionID: q.ID, OptionID: q.CorrectOptionID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Score != 1 || result.RankToday != 2 || result.RankedToday != 3 {
+		t.Errorf("score %d, rank %d of %d; want 1, rank 2 of 3", result.Score, result.RankToday, result.RankedToday)
+	}
+
+	other := createTest(t, svc, "Averaged")
+	if d, err := svc.GetPublicTest(other.ID); err != nil || d.AveragePercent != 0 || d.Attempts != 0 {
+		t.Fatalf("untaken test = %+v, %v", d, err)
+	}
+	db.Create(&MockAttempt{MockTestID: other.ID, UserID: 1, Score: 1, TotalQuestions: 4})
+	db.Create(&MockAttempt{MockTestID: other.ID, UserID: 2, Score: 4, TotalQuestions: 4})
+	d, err := svc.GetPublicTest(other.ID)
+	if err != nil || d.AveragePercent != 63 {
+		t.Errorf("average = %+v, %v; want 63", d, err)
 	}
 }

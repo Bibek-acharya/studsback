@@ -301,6 +301,34 @@ func (r *Repository) CreateAttempt(attempt *MockAttempt) error {
 	})
 }
 
+// AveragePercent is the mean score of every attempt at a test, 0 with none.
+func (r *Repository) AveragePercent(testID uint) (int, error) {
+	var avg float64
+	err := r.db.Model(&MockAttempt{}).
+		Where("mock_test_id = ? AND total_questions > 0", testID).
+		Select("COALESCE(AVG(score * 100.0 / total_questions), 0)").
+		Scan(&avg).Error
+	return int(avg + 0.5), err
+}
+
+// RankSince places an attempt among the students who took the same test since
+// the given time. Students are counted once, and the attempt's owner is never
+// ranked against their own other attempts.
+func (r *Repository) RankSince(attempt *MockAttempt, since time.Time) (rank, students int, err error) {
+	taken := func() *gorm.DB {
+		return r.db.Model(&MockAttempt{}).Distinct("user_id").
+			Where("mock_test_id = ? AND created_at >= ?", attempt.MockTestID, since)
+	}
+	var all, ahead int64
+	if err := taken().Count(&all).Error; err != nil {
+		return 0, 0, err
+	}
+	if err := taken().Where("user_id <> ? AND score > ?", attempt.UserID, attempt.Score).Count(&ahead).Error; err != nil {
+		return 0, 0, err
+	}
+	return int(ahead) + 1, int(all), nil
+}
+
 func (r *Repository) FindAttemptByID(id uint) (*MockAttempt, error) {
 	var attempt MockAttempt
 	if err := r.db.First(&attempt, id).Error; err != nil {
