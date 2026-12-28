@@ -459,6 +459,11 @@ func main() {
 		if err := fixMissingColumns(db); err != nil {
 			logger.Fatal("Failed to fix missing columns", "error", err)
 		}
+		// Fatal, not Warn: serving before the copy would let a save claim the row
+		// and leave that student's earlier answers behind in the old column.
+		if err := migrations.MovePreferencesToColumns(db); err != nil {
+			logger.Fatal("Failed to move student preferences into columns", "error", err)
+		}
 		if err := migrations.AddUniversityAffiliations(db); err != nil {
 			logger.Fatal("Failed to run university affiliations migration", "error", err)
 		}

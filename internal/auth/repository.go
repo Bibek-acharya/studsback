@@ -9,6 +9,8 @@ import (
 	"studsphere/backend/internal/college"
 	"studsphere/backend/internal/institution"
 
+	"studsphere/backend/internal/studentprefs"
+
 	"gorm.io/gorm"
 )
 
@@ -83,7 +85,7 @@ func (r *Repository) FindUserByID(id uint) (*User, error) {
 
 func (r *Repository) UpdatePreferences(user *User, prefs *Preferences) error {
 	user.Preferences = prefs
-	return r.db.Save(user).Error
+	return studentprefs.Save(r.db, user.ID, prefs)
 }
 
 func (r *Repository) FindInstitutionUserByEmail(email string) (*InstitutionUser, error) {

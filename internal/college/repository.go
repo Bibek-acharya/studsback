@@ -11,6 +11,7 @@ import (
 
 	"studsphere/backend/internal/institution"
 	"studsphere/backend/internal/shared/utils"
+	"studsphere/backend/internal/studentprefs"
 )
 
 type Repository struct {
@@ -772,14 +773,12 @@ func (r *Repository) GetCollegeProfileForRecommendation(userID uint) (*CollegePr
 		return nil, err
 	}
 
-	type rawUser struct {
-		Preferences []byte
+	saved, err := studentprefs.Load(r.db, userID)
+	if err != nil {
+		return nil, err
 	}
-	var user rawUser
-	if err := r.db.Table("users").
-		Select("preferences").
-		Where("id = ?", userID).
-		First(&user).Error; err != nil {
+	rawPreferences, err := json.Marshal(saved)
+	if err != nil {
 		return nil, err
 	}
 
@@ -802,9 +801,9 @@ func (r *Repository) GetCollegeProfileForRecommendation(userID uint) (*CollegePr
 	}
 
 	var prefs *CollegePreferences
-	if len(user.Preferences) > 0 {
+	if saved != nil {
 		var p CollegePreferences
-		if err := json.Unmarshal(user.Preferences, &p); err == nil {
+		if err := json.Unmarshal(rawPreferences, &p); err == nil {
 			prefs = &p
 		}
 	}

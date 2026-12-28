@@ -15,6 +15,7 @@ import (
 	"studsphere/backend/internal/emailqueue"
 	"studsphere/backend/internal/institution"
 	"studsphere/backend/internal/notification"
+	"studsphere/backend/internal/shared/logger"
 	"studsphere/backend/internal/shared/storage"
 	"studsphere/backend/internal/shared/utils"
 
@@ -131,9 +132,7 @@ func (s *Service) Register(req RegisterRequest) (*RegisterResponse, error) {
 	prefs := &Preferences{Role: persona}
 	if req.EducationLevel != "" {
 		now := time.Now()
-		prefs.Preferences = map[string]interface{}{
-			"education_level": req.EducationLevel,
-		}
+		prefs.Preferences.EducationLevel = req.EducationLevel
 		// CompletedAt means onboarding finished, so it belongs to the branch
 		// that actually carries the onboarding data and not to the row itself.
 		prefs.CompletedAt = &now
@@ -804,9 +803,16 @@ func (s *Service) SavePreferences(userID uint, req SavePreferencesRequest) (*Pre
 	prefs := &Preferences{
 		Role:                req.PreferenceRole,
 		PreferenceFlow:      req.PreferenceFlow,
-		Preferences:         req.Preferences,
 		CompletedAt:         &now,
 		OnboardingCompleted: true,
+	}
+	// Onboarding and My Profile each send only their own questions, so start
+	// from what is saved rather than replacing it.
+	if user.Preferences != nil {
+		prefs.Preferences = user.Preferences.Preferences
+	}
+	if unknown := prefs.Preferences.Merge(req.Preferences); len(unknown) > 0 {
+		logger.Warn("Ignored preferences with no matching column", "user_id", userID, "keys", unknown)
 	}
 
 	if err := s.repo.UpdatePreferences(user, prefs); err != nil {
@@ -837,7 +843,7 @@ func (s *Service) SaveInstitutionPreferences(userID uint, req SaveInstitutionPre
 	}
 
 	now := time.Now()
-	institution.Preferences = &Preferences{
+	institution.Preferences = &InstitutionPreferences{
 		Role:                "institution",
 		PreferenceFlow:      "onboarding",
 		Preferences:         req.Preferences,
@@ -857,7 +863,7 @@ func (s *Service) SaveInstitutionPreferences(userID uint, req SaveInstitutionPre
 	return institution, nil
 }
 
-func (s *Service) GetInstitutionPreferences(userID uint) (*Preferences, error) {
+func (s *Service) GetInstitutionPreferences(userID uint) (*InstitutionPreferences, error) {
 	institution, err := s.repo.FindInstitutionUserByID(userID)
 	if err != nil {
 		return nil, errors.New("Institution not found")

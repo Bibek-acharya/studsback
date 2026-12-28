@@ -230,8 +230,8 @@ func TestRegistrationKeepsTheClientRoleAsAnOnboardingPersona(t *testing.T) {
 	if pending.Preferences.Role != "science_student" {
 		t.Errorf("preferences role = %q, want the client persona preserved", pending.Preferences.Role)
 	}
-	if pending.Preferences.Preferences["education_level"] != "+2" {
-		t.Errorf("education_level = %v, want +2", pending.Preferences.Preferences["education_level"])
+	if pending.Preferences.Preferences.EducationLevel != "+2" {
+		t.Errorf("education_level = %v, want +2", pending.Preferences.Preferences.EducationLevel)
 	}
 }
 

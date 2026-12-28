@@ -3,11 +3,17 @@ package auth
 import (
 	"time"
 
+	"studsphere/backend/internal/studentprefs"
+
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-type Preferences struct {
+type Preferences = studentprefs.Preferences
+
+// InstitutionPreferences is an institution's onboarding data, stored as JSON.
+// Students' answers have their own columns; see Preferences.
+type InstitutionPreferences struct {
 	Role                string                 `json:"role"`
 	PreferenceFlow      string                 `json:"preference_flow"`
 	Preferences         map[string]interface{} `json:"preferences"`
@@ -71,7 +77,7 @@ type User struct {
 	TOTPSecret          string       `gorm:"default:''" json:"-"`
 	TOTPEnabled         bool         `gorm:"default:false" json:"totp_enabled"`
 	TOTPVerified        bool         `gorm:"default:false" json:"-"`
-	Preferences         *Preferences `gorm:"type:jsonb;serializer:json;default:'null'" json:"preferences,omitempty"`
+	Preferences         *Preferences `gorm:"embedded;embeddedPrefix:pref_" json:"preferences,omitempty"`
 }
 
 func (u *User) HashPassword(password string) error {
@@ -145,7 +151,7 @@ type InstitutionUser struct {
 	ProfileData              *string                  `gorm:"type:jsonb;default:'{}'" json:"profile_data"`
 	ProfileStatus            string                   `gorm:"type:varchar(20);default:'draft'" json:"profile_status"`
 	Featured                 bool                     `gorm:"default:false" json:"featured"`
-	Preferences              *Preferences             `gorm:"type:jsonb;serializer:json;default:'null'" json:"preferences,omitempty"`
+	Preferences              *InstitutionPreferences  `gorm:"type:jsonb;serializer:json;default:'null'" json:"preferences,omitempty"`
 	Subscription             *InstitutionSubscription `gorm:"foreignKey:InstitutionID" json:"subscription,omitempty"`
 }
 

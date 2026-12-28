@@ -210,7 +210,8 @@
 | role          | varchar(255) | DEFAULT 'student' |                                  |
 | status        | varchar(255) | DEFAULT 'active'  | active / suspended               |
 | last_login_at | timestamptz  | NULLABLE          |                                  |
-| preferences   | jsonb        | DEFAULT NULL      | Onboarding preferences           |
+| pref_*        | text, text[] | NULLABLE          | One column per onboarding and profile preference; see `internal/studentprefs` |
+| preferences   | jsonb        | DEFAULT NULL      | Unused backup of the pre-`pref_*` data |
 
 **Indexes:** `idx_users_email` (UNIQUE), `idx_users_google_id` (UNIQUE), `idx_users_deleted_at`
 
@@ -908,7 +909,6 @@ All tables have `provider_id` FK to `scholarship_provider_users.id`.
 
 | Table                      | JSONB Columns                | Content                                                                                                                                                     |
 | -------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users`                    | preferences                  | Onboarding flow, education level, interests                                                                                                                 |
 | `institution_users`        | profile_access, profile_data | Section visibility, complex profile sections                                                                                                                |
 | `colleges`                 | 15+ columns                  | featured_programs, amenities, courses, scholarships, gallery, about, admissions, alumni, departments, reviews, etc.                                         |
 | `universities`             | 15+ columns                  | about, contact, overview, leadership, courses, programs, events, etc.                                                                                       |

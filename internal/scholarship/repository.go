@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"studsphere/backend/internal/studentprefs"
+
 	"gorm.io/gorm"
 )
 
@@ -556,21 +558,19 @@ func (r *Repository) GetUserProfileForRecommendation(userID uint) (*ProfileData,
 		}
 	}
 
-	type prefsRow struct {
-		Preferences []byte `gorm:"column:preferences"`
+	saved, err := studentprefs.Load(r.db, userID)
+	if err != nil {
+		return nil, err
 	}
-	var pRow prefsRow
-	if err := r.db.Table("users").
-		Select("preferences").
-		Where("id = ?", userID).
-		First(&pRow).Error; err != nil {
+	rawPreferences, err := json.Marshal(saved)
+	if err != nil {
 		return nil, err
 	}
 
 	var prefs *PreferencesData
-	if len(pRow.Preferences) > 0 {
+	if saved != nil {
 		var p PreferencesData
-		if err := json.Unmarshal(pRow.Preferences, &p); err == nil {
+		if err := json.Unmarshal(rawPreferences, &p); err == nil {
 			prefs = &p
 		}
 	}
