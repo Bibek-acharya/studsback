@@ -175,6 +175,7 @@ type gateEnv struct {
 func newGateEnv(t *testing.T, db *gorm.DB, mutate func(*EconomyConfig)) *gateEnv {
 	t.Helper()
 	cfg := DefaultEconomyConfig()
+	pinAwards(&cfg)
 	cfg.Gates.StudyResource = true
 	if mutate != nil {
 		mutate(&cfg)

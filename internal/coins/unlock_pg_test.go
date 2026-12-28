@@ -145,6 +145,7 @@ func openEntitlementSchema(t *testing.T) *gorm.DB {
 func testEntitlements(t *testing.T, db *gorm.DB, mutate func(*EconomyConfig)) *Service {
 	t.Helper()
 	cfg := DefaultEconomyConfig()
+	pinAwards(&cfg)
 	if mutate != nil {
 		mutate(&cfg)
 	}

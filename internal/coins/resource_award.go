@@ -22,7 +22,10 @@ package coins
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // resourceApprovedKey is the idempotency key for one published resource's award.
@@ -103,13 +106,17 @@ func GrantResourceApproved(ctx context.Context, ledger *Ledger, userID, resource
 
 	refType := RefStudyResource
 	refID := uint64(resourceID)
+	reason, err := approvalReason(ctx, ledger, userID, resourceID)
+	if err != nil || reason == "" {
+		return GrantResult{}, err
+	}
 	// The title travels as metadata rather than in the fingerprint. It is not
 	// part of the award's identity: an admin correcting a typo must not be able to
 	// turn a replay into ErrIdempotencyKeyReuse, because that would make a
 	// cosmetic edit look like a different payment.
 	grant, err := ledger.Grant(ctx, GrantRequest{
 		UserID:         userID,
-		ReasonCode:     ReasonResourceApproved,
+		ReasonCode:     reason,
 		IdempotencyKey: resourceApprovedKey(resourceID),
 		RefType:        &refType,
 		RefID:          &refID,
@@ -126,4 +133,36 @@ func GrantResourceApproved(ctx context.Context, ledger *Ledger, userID, resource
 		return GrantResult{}, err
 	}
 	return grant, nil
+}
+
+const uploadsPaidPerWeek = 5
+
+// approvalReason picks the past-paper or notes award, or "" once the week's five
+// of that kind are paid. Without a database handle it is the notes award.
+func approvalReason(ctx context.Context, ledger *Ledger, userID, resourceID uint) (string, error) {
+	if ledger.repo == nil || ledger.repo.db == nil {
+		return ReasonResourceApproved, nil
+	}
+	var kind string
+	if err := ledger.repo.db.WithContext(ctx).Table("study_resources").
+		Where("id = ?", resourceID).Select("resource_type").Scan(&kind).Error; err != nil {
+		return "", err
+	}
+	reason := ReasonResourceApproved
+	if strings.Contains(strings.ToLower(kind), "past") {
+		reason = ReasonPastPaper
+	}
+	// A resource already paid stays payable so that its replay is reported.
+	var paid []string
+	if err := ledger.repo.db.WithContext(ctx).Raw(`SELECT j.idempotency_key FROM coin_journal j
+		JOIN coin_posting p ON p.journal_id = j.id
+		JOIN coin_account a ON a.id = p.account_id
+		WHERE a.owner_user_id = ? AND a.kind = 'USER' AND j.reason_code = ? AND j.created_at >= ?`,
+		userID, reason, startOfWeek(time.Now()).UTC()).Scan(&paid).Error; err != nil {
+		return "", err
+	}
+	if len(paid) >= uploadsPaidPerWeek && !slices.Contains(paid, resourceApprovedKey(resourceID)) {
+		return "", nil
+	}
+	return reason, nil
 }

@@ -1409,6 +1409,12 @@ func (l *Ledger) ReleaseReserved(ctx context.Context, req ReleaseReservedRequest
 // 02-architecture.md §12.1. An unknown class is ErrInvalidArgument rather than a
 // zero price, because a zero price is a free unlock.
 func spendPrice(cfg EconomyConfig, reasonCode, refType string) (int64, error) {
+	if reasonCode == ReasonRewardRedeem {
+		if price, ok := cfg.Rewards.price(refType); ok {
+			return price, nil
+		}
+		return 0, fmt.Errorf("%w: %q is not a reward", ErrInvalidArgument, refType)
+	}
 	if reasonCode != ReasonResourceUnlock {
 		return 0, fmt.Errorf("%w: %q is not a spend reason", ErrInvalidArgument, reasonCode)
 	}

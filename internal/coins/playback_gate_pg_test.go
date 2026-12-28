@@ -217,6 +217,7 @@ type playbackEnv struct {
 func newPlaybackEnv(t *testing.T, db *gorm.DB, mutate func(*EconomyConfig)) *playbackEnv {
 	t.Helper()
 	cfg := DefaultEconomyConfig()
+	pinAwards(&cfg)
 	cfg.Gates.Video = true
 	if mutate != nil {
 		mutate(&cfg)

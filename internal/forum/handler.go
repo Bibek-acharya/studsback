@@ -597,3 +597,28 @@ func (h *Handler) NotInterestedForumPost(c *gin.Context) {
 
 	response.Success(c, 200, "Post hidden from your feed", nil)
 }
+
+func (h *Handler) AcceptAnswer(c *gin.Context) {
+	userID, ok := c.Get("user_id")
+	uid, isUint := userID.(uint)
+	if !ok || !isUint {
+		response.Error(c, 401, "Authentication required")
+		return
+	}
+	postID, err := ParseUint(c.Param("id"))
+	commentID, err2 := ParseUint(c.Param("commentId"))
+	if err != nil || err2 != nil {
+		response.Error(c, 400, "Invalid ID")
+		return
+	}
+	switch err := h.service.AcceptAnswer(postID, commentID, uid); {
+	case errors.Is(err, ErrNotPostAuthor):
+		response.Error(c, 403, err.Error())
+	case errors.Is(err, ErrAnswerNotFound):
+		response.Error(c, 404, err.Error())
+	case err != nil:
+		response.Error(c, 500, "Could not accept the answer")
+	default:
+		response.Success(c, 200, "Answer accepted", gin.H{"accepted_comment_id": commentID})
+	}
+}

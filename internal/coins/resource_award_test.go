@@ -52,8 +52,8 @@ func TestResourceApprovedIsAPayableGrant(t *testing.T) {
 		t.Fatalf("reason %s is not in grantSpecs, so an approval cannot pay", ReasonResourceApproved)
 	}
 	cfg := DefaultEconomyConfig()
-	if spec.amount(cfg) != 80 {
-		t.Errorf("the award is %d coins, want 80 (04 §5.3 and 03 §3.1)", spec.amount(cfg))
+	if spec.amount(cfg) != 40 {
+		t.Errorf("the award is %d coins, want 40 (the coins page value)", spec.amount(cfg))
 	}
 	if spec.bucket != BucketEarned {
 		t.Errorf("the award lands in %s, want %s — an upload award is earned, never free", spec.bucket, BucketEarned)

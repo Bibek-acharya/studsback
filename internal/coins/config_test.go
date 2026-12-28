@@ -99,13 +99,13 @@ func TestDefaultEconomyConfigMatchesAgreedPlaceholders(t *testing.T) {
 
 	// Spelled out rather than compared against a literal, because the point of
 	// the test is that the shipped placeholders are these numbers.
-	if cfg.Prices.StudyResource != 25 || cfg.Prices.Video != 80 || cfg.Prices.MockTest != 60 {
+	if cfg.Prices.StudyResource != 25 || cfg.Prices.Video != 60 || cfg.Prices.MockTest != 20 {
 		t.Fatalf("prices wrong: %+v", cfg.Prices)
 	}
-	if cfg.Awards.ProfileComplete != 25 || cfg.Awards.ProfileInstalment != 5 || cfg.Awards.ProfileInstalments != 5 {
+	if cfg.Awards.ProfileComplete != 50 || cfg.Awards.ProfileInstalment != 10 || cfg.Awards.ProfileInstalments != 5 {
 		t.Fatalf("profile awards wrong: %+v", cfg.Awards)
 	}
-	if cfg.Awards.ReferralReferrer != 60 || cfg.Awards.ReferralReferred != 25 || cfg.Awards.ResourceApproved != 80 {
+	if cfg.Awards.ReferralReferrer != 25 || cfg.Awards.ReferralReferred != 25 || cfg.Awards.ResourceApproved != 40 {
 		t.Fatalf("referral/resource awards wrong: %+v", cfg.Awards)
 	}
 	if cfg.Allowance.DocumentUnlocks != 3 || cfg.Allowance.VideoUnlocks != 1 || cfg.Allowance.MockTestUnlocks != 1 {
@@ -120,12 +120,12 @@ func TestDefaultEconomyConfigMatchesAgreedPlaceholders(t *testing.T) {
 	if cfg.Referral.MonthlyCap != 10 || cfg.Referral.HoldDays != 7 {
 		t.Fatalf("referral caps wrong: %+v", cfg.Referral)
 	}
-	// 600 is derived (monthly_cap 10 x referral_referrer 60), not chosen. See
+	// 250 is derived (monthly_cap 10 x referral_referrer 25), not chosen. See
 	// the DefaultEconomyConfig comment and 05-economy-and-fraud.md §2.4: the
 	// original 200-coin ceiling contradicted the count cap by binding at 3.3
 	// referrals, which made the cap of 10 decorative.
-	if cfg.Referral.LifetimeCoinCap != 600 {
-		t.Fatalf("referral.lifetime_coin_cap=%d want 600 (10 referrals x 60 coins)", cfg.Referral.LifetimeCoinCap)
+	if cfg.Referral.LifetimeCoinCap != 250 {
+		t.Fatalf("referral.lifetime_coin_cap=%d want 250 (10 referrals x 25 coins)", cfg.Referral.LifetimeCoinCap)
 	}
 	if cfg.ClawbackWindowDays != 180 {
 		t.Fatalf("clawback_window_days=%d want 180", cfg.ClawbackWindowDays)
@@ -312,15 +312,18 @@ func asValidationError(err error, target **ValidationError) bool {
 // a rename or a dropped field from silently breaking the admin screen, the
 // system_settings payload, and every future ledger read of it.
 func TestEconomyConfigJSONShape(t *testing.T) {
-	const want = `{"prices":{"study_resource":25,"video":80,"mock_test":60},` +
-		`"awards":{"profile_complete":25,"profile_instalment":5,"profile_instalments":5,` +
-		`"referral_referrer":60,"referral_referred":25,"resource_approved":80,"forum_post":5},` +
+	const want = `{"prices":{"study_resource":25,"video":60,"mock_test":20},` +
+		`"awards":{"profile_complete":50,"profile_instalment":10,"profile_instalments":5,` +
+		`"referral_referrer":25,"referral_referred":25,"resource_approved":40,"forum_post":5,` +
+		`"check_in":5,"streak_bonus":25,"college_verified":30,"past_paper_approved":25,"answer_accepted":10,` +
+		`"college_review":10,"mock_finished":5,"mock_high_score":15,"video_watched":8},` +
 		`"allowance":{"document_unlocks":3,"video_unlocks":1,"mock_test_unlocks":1,"expires_in_days":30},` +
 		`"expiry":{"free_days":30,"earned_days":365,"activity_extend_days":180},` +
-		`"referral":{"monthly_cap":10,"lifetime_coin_cap":600,"hold_days":7},` +
+		`"referral":{"monthly_cap":10,"lifetime_coin_cap":250,"hold_days":7},` +
 		`"clawback_window_days":180,` +
 		`"gates_enabled":{"study_resource":true,"video":true,"mock_test":true},` +
-		`"unlock_endpoint_enabled":true}`
+		`"unlock_endpoint_enabled":true,` +
+		`"rewards":{"mock_pack":40,"paper_bundle":25,"priority_counselling":60,"notebook":120}}`
 
 	got, err := json.Marshal(DefaultEconomyConfig())
 	if err != nil {
@@ -597,7 +600,7 @@ func TestConfigStoreLoadMergesStoredValueOntoDefaults(t *testing.T) {
 	if got.Prices.StudyResource != 75 {
 		t.Fatalf("study_resource=%d want the stored 75", got.Prices.StudyResource)
 	}
-	if got.Prices.Video != 80 || got.Prices.MockTest != 60 {
+	if got.Prices.Video != 60 || got.Prices.MockTest != 20 {
 		t.Fatalf("omitted price keys did not fall back to defaults: %+v", got.Prices)
 	}
 	if got.Referral != DefaultEconomyConfig().Referral {
@@ -644,8 +647,8 @@ func TestConfigStoreCachesReadsWithinTTLAndReloadsAfter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load inside ttl: %v", err)
 	}
-	if cfg.Prices.Video != 80 {
-		t.Fatalf("video=%d want the cached 80", cfg.Prices.Video)
+	if cfg.Prices.Video != 60 {
+		t.Fatalf("video=%d want the cached 60", cfg.Prices.Video)
 	}
 	if settings.reads != 1 {
 		t.Fatalf("reads=%d want 1 inside the ttl", settings.reads)
@@ -759,7 +762,7 @@ func TestUpdateEconomyConfigPartialUpdatePersistsAndRecordsVersion(t *testing.T)
 	if updated.Prices.MockTest != 65 {
 		t.Fatalf("mock_test=%d want 65", updated.Prices.MockTest)
 	}
-	if updated.Referral.LifetimeCoinCap != 600 || updated.Expiry.EarnedDays != 365 {
+	if updated.Referral.LifetimeCoinCap != base.Referral.LifetimeCoinCap || updated.Expiry.EarnedDays != 365 {
 		t.Fatalf("update dropped unrelated config: %+v", updated)
 	}
 
@@ -826,7 +829,7 @@ func TestUpdateEconomyConfigRejectsInvalidUpdateWithoutWriting(t *testing.T) {
 			// Editing the ladder total alone is the exact mistake the
 			// instalment-product rule exists to catch.
 			name: "instalment ladder broken by one field",
-			req:  UpdateEconomyConfigRequest{Awards: &UpdateAwardsRequest{ProfileComplete: i64(50)}},
+			req:  UpdateEconomyConfigRequest{Awards: &UpdateAwardsRequest{ProfileComplete: i64(55)}},
 		},
 		{
 			name: "amount above the bigint-safe ceiling",

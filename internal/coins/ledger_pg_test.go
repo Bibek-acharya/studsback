@@ -509,7 +509,7 @@ func assertLedgerInvariants(t *testing.T, db *gorm.DB) {
 // five invariants holding.
 func TestGrantAndSpendMoveTheCacheAndTheLotsTogether(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil) // resource_approved 80, mock_test 60
+	ledger := testLedger(t, db, pinFigures) // resource_approved 80, mock_test 60
 
 	grant, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 11, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:r11:res:1",
@@ -892,7 +892,7 @@ func TestConcurrentReplayOfOneKeyDebitsExactlyOnce(t *testing.T) {
 		concurrent = 12
 	)
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil) // resource_approved 80
+	ledger := testLedger(t, db, pinFigures) // resource_approved 80
 
 	var ready, done sync.WaitGroup
 	ready.Add(concurrent)
@@ -967,7 +967,7 @@ func TestConcurrentReplayOfOneKeyDebitsExactlyOnce(t *testing.T) {
 // a different payload is a conflict, and neither moves a coin.
 func TestIdempotentReplayReturnsTheOriginalAndMovesNothing(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 
 	first, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 111, ReasonCode: ReasonResourceApproved,
@@ -1034,7 +1034,7 @@ func TestIdempotentReplayReturnsTheOriginalAndMovesNothing(t *testing.T) {
 	// A price change between the original and the retry is a conflict too,
 	// because the resolved amount is in the fingerprint. Replaying into a
 	// cheaper world must not silently charge the old price and call it success.
-	cheaper := testLedger(t, db, func(c *EconomyConfig) { c.Awards.ResourceApproved = 40 })
+	cheaper := testLedger(t, db, func(c *EconomyConfig) { c.Prices.MockTest, c.Awards.ResourceApproved = 60, 40 })
 	if _, err := cheaper.Spend(context.Background(), SpendRequest{
 		UserID: 111, ReasonCode: ReasonResourceUnlock, RefType: RefMockTest,
 		RefID: uint64p(1), IdempotencyKey: "spend:u111:mock:1",
@@ -1125,7 +1125,7 @@ func TestSpendingMoreThanAvailableLeavesNoRows(t *testing.T) {
 // question would have an unanswerable entry.
 func TestReserveIsNotAGrant(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil) // resource_approved 80, referral_referrer 60
+	ledger := testLedger(t, db, pinFigures) // resource_approved 80, referral_referrer 60
 
 	if _, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 131, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:u131:res:1",
@@ -1289,7 +1289,7 @@ func TestSpendRefusesWhatIsAlreadyPromisedAway(t *testing.T) {
 // compare-and-set, so a double release is not representable.
 func TestReleaseReservedIsIdempotent(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 
 	if _, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 151, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:u151:res:1",
@@ -1447,7 +1447,7 @@ func TestConcurrentHoldsAndSpendsNeverOverdraw(t *testing.T) {
 // reversal is a second journal pointing at the first, and the first is untouched.
 func TestReverseClawbackTakesTheGrantAndItsLotBack(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 
 	grant, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 171, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:u171:res:1",
@@ -1577,7 +1577,7 @@ func TestReverseOfPartlySpentGrantShrinksTheLotRatherThanTheBalance(t *testing.T
 // is nothing to claw back, and a refund is a grant rather than a reversal.
 func TestReverseRefusesToReverseASpend(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 	if _, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 191, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:u191:res:1",
 	}); err != nil {
@@ -1609,7 +1609,7 @@ func TestReverseRefusesToReverseASpend(t *testing.T) {
 // earn coins for an account that is locked.
 func TestFrozenAccountRefusesSpend(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 	if _, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 201, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:u201:res:1",
 	}); err != nil {
@@ -1652,7 +1652,7 @@ func TestFrozenAccountRefusesSpend(t *testing.T) {
 // here fails in the validation phase, before InUserTx.
 func TestLedgerRejectsBadArgumentsBeforeOpeningATransaction(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 	ctx := context.Background()
 
 	for _, tc := range []struct {
@@ -1766,7 +1766,7 @@ func TestConfiguredZeroAwardIsRefusedRatherThanPostingZero(t *testing.T) {
 // coin_posting. This proves that at the level the reconciliation job will see it.
 func TestPostingsCannotBeCorrectedInPlace(t *testing.T) {
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil)
+	ledger := testLedger(t, db, pinFigures)
 	if _, err := ledger.Grant(context.Background(), GrantRequest{
 		UserID: 221, ReasonCode: ReasonResourceApproved, IdempotencyKey: "grant:u221:res:1",
 	}); err != nil {
@@ -1816,7 +1816,7 @@ func TestConcurrentGrantsAcrossDifferentUsersDoNotCollideOnAccountSeq(t *testing
 		workers = users * rounds
 	)
 	db := openLedgerSchema(t)
-	ledger := testLedger(t, db, nil) // resource_approved 80
+	ledger := testLedger(t, db, pinFigures) // resource_approved 80
 
 	var ready, done sync.WaitGroup
 	ready.Add(workers)

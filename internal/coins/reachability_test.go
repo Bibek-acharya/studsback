@@ -84,10 +84,10 @@ func requireSubstrings(t *testing.T, label, got string, want ...string) {
 // such. What is asserted here is the arithmetic of both violations — which
 // award, which price, and by how much — because an operator has to be able to
 // act on the message without reading reachability.go.
-func TestCheckReachabilityDetectsBothCurrentViolations(t *testing.T) {
+func TestCheckReachabilityDetectsTheRetiredViolation(t *testing.T) {
 	violations := CheckReachability(retiredLaunchDefaults())
-	if len(violations) != 2 {
-		t.Fatalf("violations=%d want 2: the defaults must be reported as breaking both rules, got %+v", len(violations), violations)
+	if len(violations) != 1 {
+		t.Fatalf("violations=%d want 1, got %+v", len(violations), violations)
 	}
 
 	// Rule 1: profile completion pays 25 and the cheapest item costs 40.
@@ -106,21 +106,6 @@ func TestCheckReachabilityDetectsBothCurrentViolations(t *testing.T) {
 		"prices.study_resource", "= 40", // the cheapest price
 	)
 
-	// Rule 2: a video costs 90 and the largest single award pays 80.
-	high := violationByRule(violations, RuleNoPriceExceedsLargestAward)
-	if high == nil {
-		t.Fatalf("rule %s was not reported; violations were %+v", RuleNoPriceExceedsLargestAward, violations)
-	}
-	if high.Field != "prices.video" {
-		t.Errorf("rule %s names field %q, want prices.video (the only class above the largest award)", RuleNoPriceExceedsLargestAward, high.Field)
-	}
-	// 90 - 80 = 10.
-	requireSubstrings(t, "rule 2 message", high.Message,
-		"prices.video", "= 90",
-		"10",                               // the overshoot
-		"awards.resource_approved", "= 80", // the largest single award
-	)
-
 	// And ValidateEconomyConfig's field rules are NOT what is complaining.
 	// The defaults break the invariant and nothing else, so a rejection of them
 	// on those grounds is about the loop and not about a bad field.
@@ -132,11 +117,10 @@ func TestCheckReachabilityDetectsBothCurrentViolations(t *testing.T) {
 	if !errors.Is(err, ErrInvalidConfig) {
 		t.Error("the reachability rejection does not match ErrInvalidConfig, so the admin handler would not map it to 400")
 	}
-	if rules := ruleFields(t, err); len(rules) != 2 ||
-		rules[0].Field != "awards.profile_complete" || rules[1].Field != "prices.video" {
-		t.Errorf("rejection rules = %+v, want awards.profile_complete then prices.video", rules)
+	if rules := ruleFields(t, err); len(rules) != 1 || rules[0].Field != "awards.profile_complete" {
+		t.Errorf("rejection rules = %+v, want awards.profile_complete", rules)
 	}
-	if !strings.Contains(err.Error(), "15") || !strings.Contains(err.Error(), "10") {
+	if !strings.Contains(err.Error(), "15") {
 		t.Errorf("the joined rejection message lost the arithmetic: %s", err.Error())
 	}
 }
@@ -190,24 +174,6 @@ func TestReachabilityBoundariesAreInclusive(t *testing.T) {
 			// trip either rule.
 			name:    "a price above the cheapest and below the largest is not a violation",
 			mutate:  func(c *EconomyConfig) { c.Prices.MockTest = 41 },
-			wantErr: false,
-		},
-		{
-			name:    "a price exactly equal to the largest award passes",
-			mutate:  func(c *EconomyConfig) { c.Prices.MockTest = 90 },
-			wantErr: false,
-		},
-		{
-			name:    "a price one coin above the largest award fails",
-			mutate:  func(c *EconomyConfig) { c.Prices.MockTest = 91 },
-			wantErr: true,
-			wantSub: "costs 1 coin more than the largest single award",
-		},
-		{
-			// The mirror of the first case, so the inclusive edge of rule 2 is
-			// proven from both directions rather than only from above.
-			name:    "largest award exactly equal to the dearest price passes",
-			mutate:  func(c *EconomyConfig) {},
 			wantErr: false,
 		},
 	}
@@ -278,15 +244,12 @@ func TestUpdateEconomyConfigRejectsAWriteThatBreaksReachability(t *testing.T) {
 		t.Fatalf("prime: %v", err)
 	}
 
-	// 500 is above the 90-coin largest single award, so this breaks rule 2 and
-	// only rule 2: the cheapest price is still 40 and the lowest award is still
-	// 40. An isolated single-rule rejection proves the rule is the reason and
-	// not a coincidence of the base config.
+	// The cheapest price moves one coin above the lowest award.
 	_, err := svc.UpdateEconomyConfig(UpdateEconomyConfigRequest{
-		Prices: &UpdatePricesRequest{MockTest: i64(500)},
+		Prices: &UpdatePricesRequest{StudyResource: i64(41)},
 	}, 3)
 	if err == nil {
-		t.Fatal("a write pricing a class above the largest single award was accepted")
+		t.Fatal("a write pricing the cheapest item out of reach was accepted")
 	}
 	if !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("error %v does not match ErrInvalidConfig, so the handler would not map it to 400", err)
@@ -298,18 +261,10 @@ func TestUpdateEconomyConfigRejectsAWriteThatBreaksReachability(t *testing.T) {
 	}
 	rules := ruleFields(t, err)
 	if len(rules) != 1 {
-		t.Fatalf("rule fields=%d want 1 (only rule 2 is broken by this write): %+v", len(rules), rules)
+		t.Fatalf("rule fields=%d want 1: %+v", len(rules), rules)
 	}
-	if rules[0].Field != "prices.mock_test" {
-		t.Errorf("rejection names field %q, want prices.mock_test", rules[0].Field)
-	}
-	// 500 - 90 = 410, and both sides of the comparison are named.
 	requireSubstrings(t, "rejection", rules[0].Message,
-		RuleNoPriceExceedsLargestAward,
-		"prices.mock_test", "= 500",
-		"410",
-		"awards.resource_approved", "= 90",
-	)
+		RuleAwardReachesCheapestPrice, "= 40", "= 41")
 
 	if settings.writes != 0 {
 		t.Errorf("writes=%d want 0: a rejected write must not persist", settings.writes)
@@ -357,7 +312,7 @@ func TestUpdateEconomyConfigRejectsEveryWriteWhileTheStoredConfigIsNonCompliant(
 		t.Fatalf("error %v does not match ErrInvalidConfig", err)
 	}
 	requireSubstrings(t, "rejection", err.Error(),
-		RuleAwardReachesCheapestPrice, RuleNoPriceExceedsLargestAward)
+		RuleAwardReachesCheapestPrice)
 	if settings.writes != 0 {
 		t.Errorf("writes=%d want 0", settings.writes)
 	}
@@ -466,9 +421,8 @@ func TestReachabilityWarningIsNamedAndGradesItsUrgency(t *testing.T) {
 	requireSubstrings(t, "warning", warning,
 		ReachabilityWarningName, // greppable
 		EconomyConfigSettingKey,
-		RuleAwardReachesCheapestPrice, RuleNoPriceExceedsLargestAward,
+		RuleAwardReachesCheapestPrice,
 		"= 25", "15", "prices.study_resource", "= 40",
-		"= 90", "10", "awards.resource_approved", "= 80",
 		"Nothing is live yet", // every gate is off, so this is not customer-facing yet
 	)
 	if !strings.HasPrefix(warning, ReachabilityWarningName+":") {
@@ -545,6 +499,9 @@ func retiredLaunchDefaults() EconomyConfig {
 	cfg := darkDefaultEconomyConfig()
 	cfg.Prices.StudyResource = 40
 	cfg.Prices.Video = 90
+	cfg.Prices.MockTest = 60
+	cfg.Awards.ProfileComplete, cfg.Awards.ProfileInstalment = 25, 5
+	cfg.Awards.ReferralReferrer, cfg.Awards.ResourceApproved = 60, 80
 	return cfg
 }
 

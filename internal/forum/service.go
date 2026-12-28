@@ -18,10 +18,11 @@ import (
 )
 
 type Service struct {
-	repo         *Repository
-	notifier     notification.Notifier
-	deleteObject func(key string) error
-	awarder      PostAwarder
+	repo          *Repository
+	notifier      notification.Notifier
+	deleteObject  func(key string) error
+	awarder       PostAwarder
+	answerAwarder AnswerAwarder
 }
 
 // PostAwarder pays a student for a published post and reports the coins paid.
@@ -900,29 +901,30 @@ func (s *Service) setCommunityMemberStatus(posts []ForumPost, userID uint) {
 
 func mapPostToResponse(post ForumPost) PostResponse {
 	resp := PostResponse{
-		ID:           post.ID,
-		CreatedAt:    post.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:    post.UpdatedAt.Format(time.RFC3339),
-		UserID:       post.UserID,
-		CommunityID:  post.CommunityID,
-		Category:     post.Category,
-		PostType:     post.PostType,
-		Tags:         append([]string{}, post.Tags...),
-		Title:        post.Title,
-		Content:      post.Content,
-		ImageURL:     post.ImageURL,
-		VideoURL:     post.VideoURL,
-		Upvotes:      post.Upvotes,
-		Downvotes:    post.Downvotes,
-		CommentCount: post.CommentCount,
-		IsPoll:       post.IsPoll,
-		PollOptions:  post.PollOptions,
-		IsLiked:      post.IsLiked,
-		IsDisliked:   post.IsDisliked,
-		IsSaved:      post.IsSaved,
-		VotedOption:  post.VotedOption,
-		PollResults:  post.PollResults,
-		TotalVotes:   post.TotalVotes,
+		ID:                post.ID,
+		CreatedAt:         post.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:         post.UpdatedAt.Format(time.RFC3339),
+		UserID:            post.UserID,
+		CommunityID:       post.CommunityID,
+		Category:          post.Category,
+		PostType:          post.PostType,
+		Tags:              append([]string{}, post.Tags...),
+		Title:             post.Title,
+		Content:           post.Content,
+		ImageURL:          post.ImageURL,
+		VideoURL:          post.VideoURL,
+		Upvotes:           post.Upvotes,
+		Downvotes:         post.Downvotes,
+		CommentCount:      post.CommentCount,
+		AcceptedCommentID: post.AcceptedCommentID,
+		IsPoll:            post.IsPoll,
+		PollOptions:       post.PollOptions,
+		IsLiked:           post.IsLiked,
+		IsDisliked:        post.IsDisliked,
+		IsSaved:           post.IsSaved,
+		VotedOption:       post.VotedOption,
+		PollResults:       post.PollResults,
+		TotalVotes:        post.TotalVotes,
 	}
 
 	if post.User.ID != 0 {
@@ -1130,3 +1132,42 @@ func ParseUint(s string) (uint, error) {
 	}
 	return uint(v), nil
 }
+
+// AnswerAwarder pays the author of an accepted answer.
+type AnswerAwarder interface {
+	AnswerAccepted(ctx context.Context, userID, postID uint) error
+}
+
+func (s *Service) WithAnswerAwarder(a AnswerAwarder) *Service {
+	s.answerAwarder = a
+	return s
+}
+
+// AcceptAnswer lets the post's author mark someone else's comment as the answer.
+func (s *Service) AcceptAnswer(postID, commentID, userID uint) error {
+	post, err := s.repo.GetPostByID(postID)
+	if err != nil {
+		return ErrAnswerNotFound
+	}
+	if post.UserID != userID {
+		return ErrNotPostAuthor
+	}
+	comment, err := s.repo.GetCommentByID(commentID)
+	if err != nil || comment.PostID != postID || comment.UserID == userID {
+		return ErrAnswerNotFound
+	}
+	if err := s.repo.SetAcceptedComment(postID, commentID); err != nil {
+		return err
+	}
+	if s.answerAwarder != nil {
+		if err := s.answerAwarder.AnswerAccepted(context.Background(), comment.UserID, postID); err != nil {
+			log.Printf("forum: could not award coins: %v", err)
+		}
+	}
+	return nil
+}
+
+var (
+	ErrAnswerNotFound = errors.New("answer not found")
+	ErrNotPostAuthor  = errors.New("only the person who asked can accept an answer")
+)

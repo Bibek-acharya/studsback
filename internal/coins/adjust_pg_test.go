@@ -287,7 +287,8 @@ func TestAdjustedCoinsAreSpendable(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("spending adjusted coins: %v", err)
 	}
-	if got := env.available(t, student); got != 10 {
-		t.Errorf("available = %d, want 10", got)
+	want := 70 - DefaultEconomyConfig().Prices.MockTest
+	if got := env.available(t, student); got != want {
+		t.Errorf("available = %d, want %d", got, want)
 	}
 }

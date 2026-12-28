@@ -354,6 +354,29 @@ func describeReason(reasonCode string, ref *RefDTO) string {
 		return "Resource published: " + what
 	case ReasonForumPost:
 		return "Forum post published"
+	case ReasonCheckIn:
+		return "Daily check-in"
+	case ReasonStreakBonus:
+		return "Seven-day streak bonus"
+	case ReasonCollegeID:
+		return "College ID verified"
+	case ReasonPastPaper:
+		return "Past paper published"
+	case ReasonAnswerAccepted:
+		return "Your answer was accepted"
+	case ReasonCollegeReview:
+		return "College review"
+	case ReasonMockFinished:
+		return "Finished a mock test"
+	case ReasonMockHighScore:
+		return "Scored above 80% in a mock test"
+	case ReasonVideoWatched:
+		return "Watched a full video lecture"
+	case ReasonRewardRedeem:
+		if ref != nil {
+			return "Redeemed: " + rewardTitle(ref.Type)
+		}
+		return "Reward redeemed"
 	case ReasonGrantReversal:
 		return "Reversed: " + what
 	case ReasonReferralHold:

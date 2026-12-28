@@ -1,8 +1,10 @@
 package mocktests
 
 import (
+	"context"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,6 +23,18 @@ type Handler struct {
 	// handler the way they always have. See paper_gate.go for the port and for why
 	// it is declared on this side rather than in internal/coins.
 	gate PaperGate
+	// awarder pays for finished tests; nil pays nothing.
+	awarder Awarder
+}
+
+// Awarder is told about a graded submission.
+type Awarder interface {
+	MockSubmitted(ctx context.Context, userID, testID uint, percent float64, answered, total int) error
+}
+
+func (h *Handler) WithAwarder(a Awarder) *Handler {
+	h.awarder = a
+	return h
 }
 
 func NewHandler(service *Service) *Handler {
@@ -206,6 +220,13 @@ func (h *Handler) SubmitTest(c *gin.Context) {
 	if err != nil {
 		response.Error(c, statusForError(err), err.Error())
 		return
+	}
+	if h.awarder != nil {
+		// Never fails the submission: the attempt is already saved.
+		if err := h.awarder.MockSubmitted(c.Request.Context(), userID, result.MockTestID,
+			float64(result.ScorePercent), result.AnsweredQuestions, result.TotalQuestions); err != nil {
+			log.Printf("mocktests: could not award coins: %v", err)
+		}
 	}
 	response.Success(c, http.StatusOK, "Mock test submitted successfully", result)
 }

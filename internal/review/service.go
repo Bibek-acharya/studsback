@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"math"
 	"strconv"
 	"strings"
@@ -17,6 +19,27 @@ import (
 type Service struct {
 	repo     *Repository
 	notifier notification.Notifier
+	awarder  Awarder
+}
+
+// Awarder pays a student for a published review of one subject.
+type Awarder interface {
+	CollegeReviewed(ctx context.Context, userID uint, subject string) error
+}
+
+func (s *Service) WithAwarder(a Awarder) *Service {
+	s.awarder = a
+	return s
+}
+
+// award never fails a review: it is already published.
+func (s *Service) award(userID uint, subject string) {
+	if s.awarder == nil {
+		return
+	}
+	if err := s.awarder.CollegeReviewed(context.Background(), userID, subject); err != nil {
+		log.Printf("review: could not award coins: %v", err)
+	}
 }
 
 func NewService(repo *Repository, notifier notification.Notifier) *Service {
@@ -54,6 +77,13 @@ func (s *Service) SubmitReview(userID uint, req CreateReviewRequest) (*ReviewRes
 			return nil, errors.New("you have already reviewed this university")
 		}
 		return nil, err
+	}
+
+	switch {
+	case review.CollegeID > 0:
+		s.award(userID, fmt.Sprintf("college:%d", review.CollegeID))
+	case review.InstitutionID > 0:
+		s.award(userID, fmt.Sprintf("institution:%d", review.InstitutionID))
 	}
 
 	if review.CollegeID > 0 {
@@ -396,6 +426,7 @@ func (s *Service) SubmitUniversityReview(userID uint, req CreateUniversityReview
 	}
 
 	s.updateUniversityRating(req.UniversityID)
+	s.award(userID, fmt.Sprintf("university:%d", req.UniversityID))
 
 	return toReviewResponse(review), nil
 }

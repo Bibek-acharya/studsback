@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"studsphere/backend/internal/studyresources"
 	"testing"
 
 	"studsphere/backend/internal/shared/config"
@@ -199,6 +200,10 @@ func newResourceAwardEnv(t *testing.T) *resourceAwardEnv {
 	if err := pool.AutoMigrate(LedgerModels...); err != nil {
 		t.Fatalf("automigrate ledger: %v", err)
 	}
+	// The award reads the resource's type to tell past papers from notes.
+	if err := pool.AutoMigrate(&studyresources.StudyResource{}); err != nil {
+		t.Fatalf("automigrate study_resources: %v", err)
+	}
 	if err := pool.AutoMigrate(RewardGrantModels...); err != nil {
 		t.Fatalf("automigrate grants: %v", err)
 	}
@@ -213,7 +218,9 @@ func newResourceAwardEnv(t *testing.T) *resourceAwardEnv {
 	// amount under test is the shipped default (80) rather than a number this file
 	// invented.
 	settings := newFakeSettings()
-	encoded, err := json.Marshal(DefaultEconomyConfig())
+	cfg := DefaultEconomyConfig()
+	pinAwards(&cfg)
+	encoded, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatalf("encode default config: %v", err)
 	}

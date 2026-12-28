@@ -162,6 +162,7 @@ type walletAPI struct {
 func newWalletAPI(t *testing.T, db *gorm.DB, mutate func(*EconomyConfig)) *walletAPI {
 	t.Helper()
 	cfg := DefaultEconomyConfig()
+	pinAwards(&cfg)
 	cfg.UnlockEndpointEnabled = true
 	if mutate != nil {
 		mutate(&cfg)
@@ -897,6 +898,7 @@ func TestUnlockIs503WhileTheFlagIsOffAndWritesNothing(t *testing.T) {
 	const userID = 909
 	db := openUnlockAPISchema(t)
 	cfg := DefaultEconomyConfig()
+	pinAwards(&cfg)
 	cfg.UnlockEndpointEnabled = false
 	encoded, err := json.Marshal(cfg)
 	if err != nil {

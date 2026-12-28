@@ -58,6 +58,24 @@ type AwardConfig struct {
 	ReferralReferred   int64 `json:"referral_referred"`
 	ResourceApproved   int64 `json:"resource_approved"`
 	ForumPost          int64 `json:"forum_post"`
+	CheckIn            int64 `json:"check_in"`
+	StreakBonus        int64 `json:"streak_bonus"`
+	CollegeVerified    int64 `json:"college_verified"`
+	PastPaperApproved  int64 `json:"past_paper_approved"`
+	AnswerAccepted     int64 `json:"answer_accepted"`
+	CollegeReview      int64 `json:"college_review"`
+	MockFinished       int64 `json:"mock_finished"`
+	MockHighScore      int64 `json:"mock_high_score"`
+	VideoWatched       int64 `json:"video_watched"`
+}
+
+// RewardConfig is the coin price of each redeemable reward. Zero takes a reward
+// off sale.
+type RewardConfig struct {
+	MockPack    int64 `json:"mock_pack"`
+	PaperBundle int64 `json:"paper_bundle"`
+	Counselling int64 `json:"priority_counselling"`
+	Notebook    int64 `json:"notebook"`
 }
 
 // AllowanceConfig is the free-allowance entitlement shape: three per-class
@@ -184,7 +202,8 @@ type EconomyConfig struct {
 	// expose only the caller's own wallet, they move nothing, and they are what
 	// the frontend needs to build the unlock affordance before it can be paid
 	// for.
-	UnlockEndpointEnabled bool `json:"unlock_endpoint_enabled"`
+	UnlockEndpointEnabled bool         `json:"unlock_endpoint_enabled"`
+	Rewards               RewardConfig `json:"rewards"`
 }
 
 // DefaultEconomyConfig is the contract when nothing is stored yet, and the
@@ -203,21 +222,30 @@ func DefaultEconomyConfig() EconomyConfig {
 			// (25) buys the cheapest item, and one approved upload (80) buys
 			// anything. CheckReachability pins this in the tests.
 			StudyResource: 25,
-			Video:         80,
-			MockTest:      60,
+			Video:         60,
+			MockTest:      20,
 		},
 		Awards: AwardConfig{
-			ProfileComplete: 25,
-			// 5 instalments x 5 coins = 25, matching ProfileComplete. The
+			ProfileComplete: 50,
+			// 5 instalments x 10 coins = 50, matching ProfileComplete. The
 			// instalment ladder is validated on every write, so editing one of
 			// the three without the others is rejected rather than paid out
 			// incorrectly.
-			ProfileInstalment:  5,
+			ProfileInstalment:  10,
 			ProfileInstalments: 5,
-			ReferralReferrer:   60,
+			ReferralReferrer:   25,
 			ReferralReferred:   25,
-			ResourceApproved:   80,
+			ResourceApproved:   40,
 			ForumPost:          5,
+			CheckIn:            5,
+			StreakBonus:        25,
+			CollegeVerified:    30,
+			PastPaperApproved:  25,
+			AnswerAccepted:     10,
+			CollegeReview:      10,
+			MockFinished:       5,
+			MockHighScore:      15,
+			VideoWatched:       8,
 		},
 		Allowance: AllowanceConfig{
 			DocumentUnlocks: 3,
@@ -233,17 +261,23 @@ func DefaultEconomyConfig() EconomyConfig {
 		Referral: ReferralConfig{
 			MonthlyCap: 10,
 			// LifetimeCoinCap is DERIVED, not chosen: 10 successful referrals
-			// per month x 60 coins each = 600. Decision D4 originally said
+			// per month x 25 coins each = 250. Decision D4 originally said
 			// "200 coins/month lifetime", which contradicts the count cap: at
 			// 60 coins per referral a 200-coin ceiling binds at 3.3 referrals,
 			// so the count cap of 10 would be unreachable and decorative
 			// (05-economy-and-fraud.md §2.4). The count cap is primary and
 			// the coin ceiling is derived from it. Do not "simplify" this back
 			// to 200 — that re-creates the contradiction.
-			LifetimeCoinCap: 600,
+			LifetimeCoinCap: 250,
 			HoldDays:        7,
 		},
 		ClawbackWindowDays: 180,
+		Rewards: RewardConfig{
+			MockPack:    40,
+			PaperBundle: 25,
+			Counselling: 60,
+			Notebook:    120,
+		},
 		// Explicit rather than left to the zero value, because "off" is a
 		// decision here and not an accident of a struct literal. See the field
 		// comment for why the write path ships dark.
@@ -308,6 +342,19 @@ func economyAmountFields(cfg EconomyConfig) []amountField {
 		{"awards.referral_referred", cfg.Awards.ReferralReferred},
 		{"awards.resource_approved", cfg.Awards.ResourceApproved},
 		{"awards.forum_post", cfg.Awards.ForumPost},
+		{"awards.check_in", cfg.Awards.CheckIn},
+		{"awards.streak_bonus", cfg.Awards.StreakBonus},
+		{"awards.college_verified", cfg.Awards.CollegeVerified},
+		{"awards.past_paper_approved", cfg.Awards.PastPaperApproved},
+		{"awards.answer_accepted", cfg.Awards.AnswerAccepted},
+		{"awards.college_review", cfg.Awards.CollegeReview},
+		{"awards.mock_finished", cfg.Awards.MockFinished},
+		{"awards.mock_high_score", cfg.Awards.MockHighScore},
+		{"awards.video_watched", cfg.Awards.VideoWatched},
+		{"rewards.mock_pack", cfg.Rewards.MockPack},
+		{"rewards.paper_bundle", cfg.Rewards.PaperBundle},
+		{"rewards.priority_counselling", cfg.Rewards.Counselling},
+		{"rewards.notebook", cfg.Rewards.Notebook},
 		{"allowance.document_unlocks", cfg.Allowance.DocumentUnlocks},
 		{"allowance.video_unlocks", cfg.Allowance.VideoUnlocks},
 		{"allowance.mock_test_unlocks", cfg.Allowance.MockTestUnlocks},

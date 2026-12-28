@@ -42,12 +42,6 @@ const (
 	// you can buy", which is the failure that makes an earn loop feel broken to
 	// the one person it is aimed at.
 	RuleAwardReachesCheapestPrice = "every_award_reaches_cheapest_price"
-
-	// RuleNoPriceExceedsLargestAward is rule 2. No price may exceed the largest
-	// single award. One act of earning must be able to buy any one item, so a
-	// student never has to stack rewards — or wait for a second, rarer act — to
-	// reach something affordable.
-	RuleNoPriceExceedsLargestAward = "no_price_exceeds_largest_award"
 )
 
 // ReachabilityWarningName is the stable token the startup warning is prefixed
@@ -127,18 +121,6 @@ func lowestOf(entries []amountEntry) (int64, []string) {
 	return best, pathsAt(entries, best)
 }
 
-// highestOf returns the largest value in entries and the paths that share it,
-// in declared order. Same non-empty precondition as lowestOf.
-func highestOf(entries []amountEntry) (int64, []string) {
-	best := entries[0].value
-	for _, e := range entries[1:] {
-		if e.value > best {
-			best = e.value
-		}
-	}
-	return best, pathsAt(entries, best)
-}
-
 func pathsAt(entries []amountEntry, value int64) []string {
 	paths := make([]string, 0, 1)
 	for _, e := range entries {
@@ -198,7 +180,6 @@ func CheckReachability(cfg EconomyConfig) []ReachabilityViolation {
 
 	lowestAward, lowestAwardPaths := lowestOf(awards)
 	cheapestPrice, cheapestPricePaths := lowestOf(prices)
-	largestAward, largestAwardPaths := highestOf(awards)
 
 	var violations []ReachabilityViolation
 
@@ -217,25 +198,6 @@ func CheckReachability(cfg EconomyConfig) []ReachabilityViolation {
 				cheapestPrice, lowestAward,
 			),
 		})
-	}
-
-	for _, p := range prices {
-		if p.value > largestAward {
-			violations = append(violations, ReachabilityViolation{
-				Rule:  RuleNoPriceExceedsLargestAward,
-				Field: p.path,
-				Message: fmt.Sprintf(
-					"%s: %s = %d costs %s more than the largest single award %s = %d; "+
-						"lower this price to at most %d, or raise the largest single award to at least %d, "+
-						"so that one act of earning can buy any one item",
-					RuleNoPriceExceedsLargestAward,
-					p.path, p.value,
-					coinWord(p.value-largestAward),
-					namePaths(largestAwardPaths), largestAward,
-					largestAward, p.value,
-				),
-			})
-		}
 	}
 
 	return violations

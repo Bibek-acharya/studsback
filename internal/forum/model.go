@@ -48,13 +48,15 @@ type ForumPost struct {
 	Upvotes      int            `gorm:"default:0" json:"upvotes"`
 	Downvotes    int            `gorm:"default:0" json:"downvotes"`
 	CommentCount int            `gorm:"default:0" json:"comment_count"`
-	IsPoll       bool           `gorm:"default:false" json:"is_poll"`
-	IsLiked      bool           `gorm:"-" json:"is_liked"`
-	IsDisliked   bool           `gorm:"-" json:"is_disliked"`
-	IsSaved      bool           `gorm:"-" json:"is_saved"`
-	VotedOption  *int           `gorm:"-" json:"voted_option"`
-	PollResults  map[int]int    `gorm:"-" json:"poll_results"`
-	TotalVotes   int            `gorm:"-" json:"total_votes"`
+	// AcceptedCommentID is the answer the author accepted.
+	AcceptedCommentID *uint       `json:"accepted_comment_id"`
+	IsPoll            bool        `gorm:"default:false" json:"is_poll"`
+	IsLiked           bool        `gorm:"-" json:"is_liked"`
+	IsDisliked        bool        `gorm:"-" json:"is_disliked"`
+	IsSaved           bool        `gorm:"-" json:"is_saved"`
+	VotedOption       *int        `gorm:"-" json:"voted_option"`
+	PollResults       map[int]int `gorm:"-" json:"poll_results"`
+	TotalVotes        int         `gorm:"-" json:"total_votes"`
 }
 
 type ForumComment struct {

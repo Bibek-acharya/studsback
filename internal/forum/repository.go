@@ -452,3 +452,7 @@ func (r *Repository) GetNotInterestedPostIDs(userID uint) ([]uint, error) {
 	err := r.db.Model(&ForumNotInterested{}).Where("user_id = ?", userID).Pluck("post_id", &ids).Error
 	return ids, err
 }
+
+func (r *Repository) SetAcceptedComment(postID, commentID uint) error {
+	return r.db.Model(&ForumPost{}).Where("id = ?", postID).Update("accepted_comment_id", commentID).Error
+}

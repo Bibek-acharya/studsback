@@ -378,8 +378,8 @@ func TestReferralCoinCeilingIsDerivedFromTheCountCap(t *testing.T) {
 // cap, and it is why the cap is structural rather than advisory.
 func TestReferralRewardIsConfiguredAndLarge(t *testing.T) {
 	cfg := DefaultEconomyConfig()
-	if cfg.Awards.ReferralReferrer != 60 {
-		t.Errorf("awards.referral_referrer is %d, want 60 (§2.1's launch value: equal to "+
+	if cfg.Awards.ReferralReferrer != 25 {
+		t.Errorf("awards.referral_referrer is %d, want 25 (the coins page value: equal to "+
 			"one mock-test unlock, so the value is immediately legible to a student)",
 			cfg.Awards.ReferralReferrer)
 	}

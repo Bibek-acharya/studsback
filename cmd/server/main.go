@@ -378,6 +378,9 @@ func main() {
 		&mocktests.MockOption{},
 		&mocktests.MockAttempt{},
 		&coins.ConfigVersion{},
+		&coins.StudentVerification{},
+		&coins.RewardRedemption{},
+		&coins.VideoWatch{},
 		&coins.CoinAccount{},
 		&coins.CoinAccountBalance{},
 		&coins.CoinJournal{},
@@ -688,6 +691,9 @@ func main() {
 	// and invisible to the admin screen that just made it. Sharing the
 	// repository is what lets the unlock path open the transaction that spans
 	// the spend and the entitlement.
+	if err := coins.ApplyDesignAmounts(systemRepo); err != nil {
+		logger.Warn("Coin amounts were not updated", "error", err)
+	}
 	coinsConfig := coins.NewConfigStore(systemRepo)
 
 	// The coin reachability invariant is checked once, here, and only logged.
@@ -717,7 +723,9 @@ func main() {
 	coinsHandler := coins.NewHandler(coinsService)
 	coinsLedger := coins.NewLedger(coinsRepo, coinsConfig)
 	forumSvc.WithAwarder(coins.NewForumPostAward(coinsLedger))
-	reviewHandler := review.NewHandler(review.NewService(review.NewRepository(db), notificationSvc))
+	coinsEarner := coins.NewEarner(coinsLedger)
+	forumSvc.WithAnswerAwarder(coinsEarner)
+	reviewHandler := review.NewHandler(review.NewService(review.NewRepository(db), notificationSvc).WithAwarder(coinsEarner))
 	scholarshipRepo := scholarship.NewRepository(db)
 	scholarshipSvc := scholarship.NewService(scholarshipRepo, db, systemSvc, notificationSvc)
 	scholarshipHandler := scholarship.NewHandler(scholarshipSvc, scholarship.NewPaymentService(db, notificationSvc))
@@ -897,6 +905,7 @@ func main() {
 				WithNotifier(notificationSvc),
 		)
 	mockTestsHandler.WithPaperGate(coins.NewPaperGate(coinsWalletAPI))
+	mockTestsHandler.WithAwarder(coinsEarner)
 	systemHandler := system.NewHandler(systemSvc)
 	toolsHandler := initModule(tools.NewRepository(db), tools.NewService, tools.NewHandler)
 	universityHandler := initModule(university.NewRepository(db), university.NewService, university.NewHandler)
@@ -1139,6 +1148,7 @@ func main() {
 	// answers 503 until EconomyConfig.UnlockEndpointEnabled is set, which the
 	// slice that adds the first resource gate does.
 	coins.RegisterWalletRoutes(router, authMW, coinsWalletAPI)
+	coins.RegisterRewardRoutes(router, authMW, coinAdminRoleMW, coins.NewRewardsAPI(coinsLedger))
 
 	// The student's own referral summary: their code, their standing against the
 	// monthly cap, and their referrals with enough state to be honest about what has
